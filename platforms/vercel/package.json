@@ -5,7 +5,7 @@
     "type": "module",
     "dependencies": {
         "@whisper/core": "workspace:*",
-        "@upstash/redis": "^1.37.0",
+        "@upstash/redis": "^1.41.1",
         "hono": "^4.12.8"
     }
 }
