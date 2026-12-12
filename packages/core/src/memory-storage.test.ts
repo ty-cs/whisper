@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryStorage } from './memory-storage.js';
 import type { SecretRecord } from './storage.js';
 
@@ -97,4 +97,22 @@ describe('MemoryStorage.consume', () => {
         const served = [r1, r2].filter(Boolean);
         expect(served).toHaveLength(1);
     });
+});
+
+it('keeps a 30-day secret until the full TTL elapses', async () => {
+    vi.useFakeTimers();
+    try {
+        const storage = new MemoryStorage();
+        const ttl = 30 * 86400;
+        await storage.save(
+            makeRecord({ expiresAt: Math.floor(Date.now() / 1000) + ttl }),
+            ttl,
+        );
+        vi.advanceTimersByTime(ttl * 1000 - 1);
+        expect(await storage.get('test-id')).not.toBeNull();
+        vi.advanceTimersByTime(1);
+        expect(await storage.get('test-id')).toBeNull();
+    } finally {
+        vi.useRealTimers();
+    }
 });
