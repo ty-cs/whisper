@@ -1,9 +1,7 @@
 name: Whisper production check
 
 on:
-  schedule:
-    # Every third calendar day, 10:37 Singapore time.
-    - cron: "37 2 */3 * *"
+  # Vercel schedules the Redis check. Keep this full encrypted round trip on demand.
   workflow_dispatch:
 
 permissions:
