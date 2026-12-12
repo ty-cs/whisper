@@ -6,6 +6,6 @@
     "dependencies": {
         "@whisper/core": "workspace:*",
         "@upstash/redis": "^1.41.1",
-        "hono": "^4.12.8"
+        "hono": "^5.0.0"
     }
 }
