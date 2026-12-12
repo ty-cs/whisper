@@ -11,14 +11,14 @@ Whisper is a multi-platform secret sharing tool consisting of:
 ### Key Technologies
 - **Frontend**: Next.js 16 (React 19), Tailwind CSS, TanStack Query, Anime.js.
 - **Backend**: Hono (API Framework), Bun (Runtime), Vercel Edge Functions, Upstash Redis.
-- **CLI**: Go 1.25, Cobra (CLI), Bubbletea (TUI), Lipgloss (Styling).
+- **CLI**: Go 1.26, Cobra (CLI), Bubbletea (TUI), Lipgloss (Styling).
 - **Security**: AES-256-GCM (client-side), PBKDF2 (optional password protection), Base58 encoding.
 
 ## Building and Running
 
 ### Prerequisites
 - [Bun](https://bun.sh) >= 1.0
-- [Go](https://go.dev) >= 1.25 (for CLI only)
+- [Go](https://go.dev) >= 1.26 (for CLI only)
 - [Vercel CLI](https://vercel.com/docs/cli) (for local API development)
 
 ### TypeScript (Web & API)
