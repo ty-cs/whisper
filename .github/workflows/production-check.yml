@@ -1,0 +1,22 @@
+name: Whisper production check
+
+on:
+  schedule:
+    # Every third calendar day, 10:37 Singapore time.
+    - cron: "37 2 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'ty-cs/whisper'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify encrypted storage and burn after reading
+        run: node .github/scripts/production-check.mjs
