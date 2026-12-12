@@ -21,7 +21,7 @@
         "@tanstack/react-query": "^5.108.7",
         "@whisper/core": "workspace:*",
         "@whisper/crypto": "workspace:*",
-        "animejs": "^4.3.6",
+        "animejs": "^5.0.1",
         "ky": "^1.14.3",
         "next": "16.5.1",
         "qrcode.react": "^4.2.0",
@@ -481,7 +481,7 @@
 
     "@yuku-toolchain/win32-x64": ["@yuku-toolchain/win32-x64@0.30.1", "", { "os": "win32", "cpu": "x64" }, "sha512-jdpqcFEhvwdUEdHxxN80wBLjKpYDtIs3RzFb9vwOeLImKpGKrEvvDIybiziTtVXqFmccmIwVjz0hoM+mQiY2ng=="],
 
-    "animejs": ["animejs@4.3.6", "", {}, "sha512-rzZ4bDc8JAtyx6hYwxj7s5M/yWfnM5qqY4hZDnhy1cWFvMb6H5/necHS2sbCY3WQTDbRLuZL10dPXSxSCFOr/w=="],
+    "animejs": ["animejs@5.0.1", "", { "peerDependencies": { "@types/three": ">=0.150.0", "three": ">=0.150.0" }, "optionalPeers": ["@types/three", "three"] }, "sha512-GHtCu9uDUcVxDjGFiZ5VGN5OZSt3KExdMrtITnRXYQIZXt8GmHeImjI5uno6lDXhdEQ0SIoWbqX73m1kFaDYhw=="],
 
     "assertion-error": ["assertion-error@2.0.1", "", {}, "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA=="],
 
