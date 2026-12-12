@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: monthly
+      timezone: Asia/Singapore
+      time: "09:00"
+    groups:
+      bun-minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: monthly
+      timezone: Asia/Singapore
+      time: "09:00"
+    groups:
+      gomod-minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: monthly
+      timezone: Asia/Singapore
+      time: "09:00"
+    groups:
+      github-actions-minor-and-patch:
+        update-types: ["minor", "patch"]

@@ -41,12 +41,13 @@ export default defineConfig({
         ? undefined
         : [
               {
-                  command: 'bunx vercel dev',
-                  url: 'http://localhost:3000/api/health',
+                  command: 'bun run packages/core/src/dev-server.ts',
+                  url: 'http://localhost:4000/api/health',
                   reuseExistingServer: !process.env.CI,
               },
               {
                   command: 'bun run dev:web',
+                  env: { API_URL: 'http://localhost:4000' },
                   url: 'http://localhost:3001',
                   reuseExistingServer: !process.env.CI,
               },

@@ -30,6 +30,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Test scheduled Redis check
+        run: bun test platforms/vercel/test/cron.test.ts
+
       - name: Run Tests
         # Use 'bun run test' (Vitest) to exclude Playwright E2E tests
         run: bun run test
