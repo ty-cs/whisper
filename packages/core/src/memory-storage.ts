@@ -18,11 +18,20 @@ export class MemoryStorage implements StorageAdapter {
 
         this.store.set(key, { ...record });
 
-        // Auto-expire
+        this.scheduleExpiry(key, Date.now() + ttlSeconds * 1000);
+    }
+
+    private scheduleExpiry(key: string, deadline: number): void {
+        // A 30-day TTL exceeds the signed 32-bit timer limit on some runtimes.
+        const delay = Math.min(deadline - Date.now(), 2 ** 31 - 1);
         const timer = setTimeout(() => {
+            if (Date.now() < deadline) {
+                this.scheduleExpiry(key, deadline);
+                return;
+            }
             this.store.delete(key);
             this.timers.delete(key);
-        }, ttlSeconds * 1000);
+        }, delay);
 
         // Don't block Node.js from exiting
         if (timer.unref) timer.unref();
