@@ -34,7 +34,7 @@ When a recipient opens the URL, the browser extracts the key from the fragment l
 ### Prerequisites
 
 - [Bun](https://bun.sh) ≥ 1.0
-- [Go](https://go.dev) ≥ 1.25 (for the CLI only)
+- [Go](https://go.dev) ≥ 1.26 (for the CLI only)
 
 ### Run locally
 
@@ -50,7 +50,7 @@ Open [http://localhost:3001](http://localhost:3001). The CLI also points here by
 
 ### Installation
 
-**Using `go install`** (requires Go ≥ 1.25):
+**Using `go install`** (requires Go ≥ 1.26):
 
 ```bash
 go install github.com/ty-cs/whisper/cmd/whisper@latest
