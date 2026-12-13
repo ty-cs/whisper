@@ -31,7 +31,25 @@ export default function ViewSecretPage({
   const [decryptionError, setDecryptionError] = useState('');
   const [timeLeft, setTimeLeft] = useState('');
 
-  // 1. Fetch the encrypted payload
+  // 0. Read the decryption key from the URL fragment once, then strip it from
+  // the address bar so it doesn't linger in the tab's URL, session history or
+  // restored tabs. null = not read yet, '' = no key in the URL.
+  const [urlKey, setUrlKey] = useState<string | null>(null);
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (hash) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search,
+      );
+    }
+    // Keep a key read on an earlier run (React Strict Mode runs effects twice).
+    setUrlKey((prev) => prev || hash);
+  }, []);
+
+  // 1. Fetch the encrypted payload — only once we have a key, so a link
+  // without one (or a reload after the key was stripped) never uses up a view.
   const {
     data: payload,
     status,
@@ -39,6 +57,7 @@ export default function ViewSecretPage({
   } = useQuery({
     queryKey: ['secret', id],
     queryFn: () => getSecret(id),
+    enabled: !!urlKey,
     retry: false, // Don't retry 404s for destroyed secrets
   });
 
@@ -64,15 +83,14 @@ export default function ViewSecretPage({
       setIsDecrypting(true);
       setDecryptionError('');
       try {
-        const hash = window.location.hash.replace('#', '');
-        if (!hash) throw new Error('Encryption key not found in URL.');
+        if (!urlKey) throw new Error('Encryption key not found in URL.');
 
-        const urlKey = base58ToUint8(hash);
-        let finalKey = urlKey;
+        const urlKeyBytes = base58ToUint8(urlKey);
+        let finalKey = urlKeyBytes;
 
         if (payloadData.hasPassword) {
           if (!pass) throw new Error('Password is required.');
-          finalKey = await deriveKeyFromPassword(pass, urlKey);
+          finalKey = await deriveKeyFromPassword(pass, urlKeyBytes);
         }
 
         const result = await decryptPayload(
@@ -100,7 +118,7 @@ export default function ViewSecretPage({
         setIsDecrypting(false);
       }
     },
-    [],
+    [urlKey],
   );
 
   // Auto-decrypt if no password is required
@@ -150,6 +168,29 @@ export default function ViewSecretPage({
     }
     setImageUrl(null);
   }, [decryptedPayload]);
+
+  if (urlKey === '') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in w-full max-w-xl mx-auto font-mono">
+        <div className="w-full text-center space-y-6 flex flex-col items-center px-4">
+          <div className="w-16 h-16 flex items-center justify-center mb-2">
+            <span className="text-red-500 font-bold text-4xl">!</span>
+          </div>
+          <h2 className="text-xl font-bold tracking-widest uppercase text-red-500">
+            FATAL: DECRYPTION FAILED
+          </h2>
+          <p className="text-[var(--muted-fg)] text-sm max-w-sm uppercase">
+            Decryption key not found in the URL. The key is removed from the
+            address bar once the page opens, so reloading won&apos;t work — open
+            the original link again.
+          </p>
+          <Link href="/" className="term-btn w-full mt-4">
+            &gt; RETURN_TO_BASE
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (status === 'pending') {
     return (
