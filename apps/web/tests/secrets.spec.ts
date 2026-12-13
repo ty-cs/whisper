@@ -374,6 +374,51 @@ test.describe('Payload size guard', () => {
   });
 });
 
+// ─── Key handling ─────────────────────────────────────────────────────────────
+
+test.describe('Decryption key handling', () => {
+  test('key is stripped from the address bar after opening', async ({
+    page,
+  }) => {
+    const secretText = `strip-key-${Date.now()}`;
+    const shareUrl = await createSecretAndGetUrl(page, { text: secretText });
+
+    await page.goto(shareUrl);
+    await expect(page.locator('textarea[readonly]')).toHaveValue(secretText);
+    expect(page.url()).toBe(shareUrl.split('#')[0]);
+  });
+
+  test('opening a link without a key does not use up a view', async ({
+    page,
+    browser,
+  }) => {
+    const secretText = `no-key-no-view-${Date.now()}`;
+    const shareUrl = await createSecretAndGetUrl(page, {
+      text: secretText,
+      burnAfterReading: true,
+    });
+
+    // No key: shows the error without fetching (and so without burning).
+    await page.goto(shareUrl.split('#')[0]);
+    await expect(page.getByText('FATAL: DECRYPTION FAILED')).toBeVisible();
+    await expect(page.getByText(/Decryption key not found/i)).toBeVisible();
+
+    // The burn-after-reading secret is still readable with the key.
+    const ctx2 = await browser.newContext();
+    const page2 = await ctx2.newPage();
+    await page2.goto(shareUrl);
+    await expect(page2.locator('textarea[readonly]')).toHaveValue(secretText);
+    await ctx2.close();
+  });
+
+  test('pages are served with a Content-Security-Policy', async ({ page }) => {
+    const response = await page.goto('/');
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+  });
+});
+
 // ─── Error states ─────────────────────────────────────────────────────────────
 
 test.describe('Error states', () => {
