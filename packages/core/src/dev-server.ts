@@ -5,7 +5,7 @@
  * Usage: bun run packages/core/src/dev-server.ts
  */
 
-import { createApp } from './app';
+import { type AppType, createApp } from './app';
 import { MemoryStorage } from './memory-storage';
 
 const PORT = parseInt(process.env.PORT || '4000', 10);
@@ -13,7 +13,9 @@ const PORT = parseInt(process.env.PORT || '4000', 10);
 const storage = new MemoryStorage();
 const app = createApp(storage);
 
-export default {
+const server: { port: number; fetch: AppType['fetch'] } = {
     port: PORT,
     fetch: app.fetch,
 };
+
+export default server;

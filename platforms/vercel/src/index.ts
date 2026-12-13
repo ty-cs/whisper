@@ -3,7 +3,7 @@
  * Wires up the Hono app with Upstash Redis storage.
  */
 
-import { createApp } from '@whisper/core';
+import { type AppType, createApp } from '@whisper/core';
 // biome-ignore lint/correctness/noUnusedImports: required for Vercel zero-config Hono detection
 import { Hono } from 'hono';
 import { UpstashStorage } from './upstash-storage.js';
@@ -21,7 +21,7 @@ const storage = new UpstashStorage(
     UPSTASH_REDIS_REST_TOKEN,
 );
 
-const app = createApp(storage);
+const app: AppType = createApp(storage);
 
 app.get('/api/cron/redis', async (c) => {
     c.header('Cache-Control', 'no-store');

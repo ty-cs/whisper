@@ -45,7 +45,7 @@
       "name": "@whisper/core",
       "version": "1.0.0",
       "dependencies": {
-        "hono": "^4.12.8",
+        "hono": "^5.0.0",
         "nanoid": "^5.1.7",
       },
     },
@@ -59,7 +59,7 @@
       "dependencies": {
         "@upstash/redis": "^1.41.1",
         "@whisper/core": "workspace:*",
-        "hono": "^4.12.8",
+        "hono": "^5.0.0",
       },
     },
   },
@@ -515,7 +515,7 @@
 
     "graceful-fs": ["graceful-fs@4.2.11", "", {}, "sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ=="],
 
-    "hono": ["hono@4.12.8", "", {}, "sha512-VJCEvtrezO1IAR+kqEYnxUOoStaQPGrCmX3j4wDTNOcD1uRPFpGlwQUIW8niPuvHXaTUxeOUl5MMDGrl+tmO9A=="],
+    "hono": ["hono@5.0.0", "", {}, "sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw=="],
 
     "hookable": ["hookable@6.1.2", "", {}, "sha512-+abwxtiEA52GCVIsQqut3S/uKTbUwYIp4Pe/vv+6py5XiXBCqMZHg6pA6Y5qhgLSEys0/cYuPbO0z1QFj5ZCmg=="],
 
