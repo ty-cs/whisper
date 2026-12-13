@@ -181,32 +181,25 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 }
 
 func headlessCreate(client *api.Client, text, expiresIn string, burnAfterReading bool, maxViews int, password string, jsonOutput bool) error {
-	var payload *crypto.EncryptedPayload
-	var hasPassword bool
-	var base58Key string
-
 	urlKey, err := crypto.GenerateKey()
 	if err != nil {
 		return fmt.Errorf("generating key: %w", err)
 	}
-	base58Key = crypto.KeyToBase58(urlKey)
+	base58Key := crypto.KeyToBase58(urlKey)
 
+	encryptionKey := urlKey
+	hasPassword := false
 	if password != "" {
-		keyBytes, err := crypto.DeriveKeyFromPassword(password, urlKey)
+		encryptionKey, err = crypto.DeriveKeyFromPassword(password, urlKey)
 		if err != nil {
 			return fmt.Errorf("deriving key: %w", err)
 		}
-		payload, err = crypto.Encrypt(text, keyBytes)
-		if err != nil {
-			return fmt.Errorf("encrypting: %w", err)
-		}
 		hasPassword = true
-	} else {
-		var encErr error
-		payload, encErr = crypto.Encrypt(text, urlKey)
-		if encErr != nil {
-			return fmt.Errorf("encrypting: %w", encErr)
-		}
+	}
+
+	payload, err := crypto.EncryptPayload(&crypto.WhisperPayload{Type: "text", Text: text}, encryptionKey)
+	if err != nil {
+		return fmt.Errorf("encrypting: %w", err)
 	}
 
 	mv := maxViews

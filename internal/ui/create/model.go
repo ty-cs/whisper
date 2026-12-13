@@ -381,33 +381,27 @@ func formatMaxViews(n int) string {
 func (m Model) encryptAndUpload() tea.Msg {
 	plaintext := m.textarea.Value()
 
-	var payload *crypto.EncryptedPayload
-	var hasPassword bool
-
 	urlKey, err := crypto.GenerateKey()
 	if err != nil {
 		return errMsg{fmt.Errorf("generating key: %w", err)}
 	}
 	base58Key := crypto.KeyToBase58(urlKey)
 
+	// Without a password, urlKey is the encryption key. With one, the key is
+	// derived from the password using urlKey as the PBKDF2 salt.
+	encryptionKey := urlKey
+	hasPassword := false
 	if m.password != "" {
-		// Password flow: derive key from password using urlKey as PBKDF2 salt
-		keyBytes, err := crypto.DeriveKeyFromPassword(m.password, urlKey)
+		encryptionKey, err = crypto.DeriveKeyFromPassword(m.password, urlKey)
 		if err != nil {
 			return errMsg{fmt.Errorf("deriving key: %w", err)}
 		}
-
-		payload, err = crypto.Encrypt(plaintext, keyBytes)
-		if err != nil {
-			return errMsg{fmt.Errorf("encrypting: %w", err)}
-		}
 		hasPassword = true
-	} else {
-		// Standard flow: urlKey is the encryption key directly
-		payload, err = crypto.Encrypt(plaintext, urlKey)
-		if err != nil {
-			return errMsg{fmt.Errorf("encrypting: %w", err)}
-		}
+	}
+
+	payload, err := crypto.EncryptPayload(&crypto.WhisperPayload{Type: "text", Text: plaintext}, encryptionKey)
+	if err != nil {
+		return errMsg{fmt.Errorf("encrypting: %w", err)}
 	}
 
 	maxViews := maxViewsOptions[m.maxViewsIndex]

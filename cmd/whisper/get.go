@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/ty-cs/whisper/internal/api"
 	"github.com/ty-cs/whisper/internal/crypto"
+	"github.com/ty-cs/whisper/internal/savefile"
 	getUI "github.com/ty-cs/whisper/internal/ui/get"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -39,7 +43,7 @@ The decryption key is extracted from the URL fragment (#).`,
 	}
 
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the plaintext (no TUI)")
-	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON {"plaintext":"..."}`)
+	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON: {"type":"text","plaintext":"..."} or {"type":"file","name":"...","mimeType":"...","data":"<base64>"}`)
 	cmd.Flags().StringVarP(&password, "password", "p", "", "Password for password-protected secrets (headless only)")
 
 	return cmd
@@ -78,7 +82,12 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 		return err
 	}
 
-	var plaintext string
+	encrypted := &crypto.EncryptedPayload{
+		Ciphertext: resp.Ciphertext,
+		IV:         resp.IV,
+	}
+
+	var secret *crypto.WhisperPayload
 	if resp.HasPassword {
 		if password == "" {
 			return fmt.Errorf("this secret is password-protected — run again with --password <password>")
@@ -94,11 +103,7 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 		if err != nil {
 			return fmt.Errorf("key derivation failed: %w", err)
 		}
-		payload := &crypto.EncryptedPayload{
-			Ciphertext: resp.Ciphertext,
-			IV:         resp.IV,
-		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		secret, err = crypto.DecryptPayload(encrypted, keyBytes)
 		if err != nil {
 			return fmt.Errorf("wrong password — decryption failed")
 		}
@@ -107,23 +112,62 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 		if err != nil {
 			return fmt.Errorf("the URL appears to be missing or has a corrupted decryption key")
 		}
-		payload := &crypto.EncryptedPayload{
-			Ciphertext: resp.Ciphertext,
-			IV:         resp.IV,
-		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		secret, err = crypto.DecryptPayload(encrypted, keyBytes)
 		if err != nil {
 			return fmt.Errorf("decryption failed — the key in the URL may be wrong or the secret corrupted")
 		}
 	}
 
-	if jsonOutput {
-		data, _ := json.Marshal(map[string]string{"plaintext": plaintext})
-		fmt.Println(string(data))
-	} else {
-		fmt.Println(plaintext)
+	return writeSecret(os.Stdout, secret, jsonOutput, isTerminalStdout())
+}
+
+// writeSecret prints a decrypted secret in headless mode.
+//
+// Text secrets print as before. File secrets are written as raw bytes when
+// stdout is redirected, or saved to the current directory when stdout is a
+// terminal — the secret may already be burned, so it must not be lost or
+// dumped as binary onto the screen.
+func writeSecret(w io.Writer, secret *crypto.WhisperPayload, jsonOutput, stdoutIsTerminal bool) error {
+	if secret.Type != "file" {
+		if jsonOutput {
+			data, _ := json.Marshal(map[string]string{"type": "text", "plaintext": secret.Text})
+			fmt.Fprintln(w, string(data))
+		} else {
+			fmt.Fprintln(w, secret.Text)
+		}
+		return nil
 	}
+
+	if jsonOutput {
+		data, _ := json.Marshal(map[string]string{
+			"type":     "file",
+			"name":     secret.Name,
+			"mimeType": secret.MimeType,
+			"data":     base64.StdEncoding.EncodeToString(secret.Data),
+		})
+		fmt.Fprintln(w, string(data))
+		return nil
+	}
+
+	if !stdoutIsTerminal {
+		_, err := w.Write(secret.Data)
+		return err
+	}
+
+	path, err := savefile.Save(".", secret.Name, secret.Data)
+	if err != nil {
+		return fmt.Errorf("saving file %q: %w", secret.Name, err)
+	}
+	fmt.Fprintf(os.Stderr, "Saved file secret to %s\n", path)
 	return nil
+}
+
+func isTerminalStdout() bool {
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
 // parseWhisperURL extracts secret ID, key, and server base URL from

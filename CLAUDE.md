@@ -85,6 +85,7 @@ platforms/
 cmd/whisper/         CLI entry point (cobra commands: create, get, delete, version)
 internal/crypto/     AES-256-GCM + Base58 — Go equivalent of @whisper/crypto
 internal/api/        HTTP client for the Whisper API
+internal/savefile/   Writes decrypted file secrets to disk (sanitised name, no overwrite)
 internal/ui/create/  Bubbletea TUI for interactive secret creation
 internal/ui/get/     Bubbletea TUI for retrieving/displaying secrets
 ```
