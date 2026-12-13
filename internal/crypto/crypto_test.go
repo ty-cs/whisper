@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"bytes"
+	"encoding/base64"
 	"testing"
 )
 
@@ -214,5 +215,20 @@ func TestDecryptPayloadLegacy(t *testing.T) {
 
 	if result.Type != "text" || result.Text != "legacy secret" {
 		t.Errorf("unexpected result: %+v", result)
+	}
+}
+
+func TestDecryptInvalidIVLength(t *testing.T) {
+	key, _ := GenerateKey()
+	payload, err := Encrypt("hello", key)
+	if err != nil {
+		t.Fatalf("Encrypt failed: %v", err)
+	}
+
+	for _, n := range []int{0, 8, 16} {
+		payload.IV = base64.StdEncoding.EncodeToString(make([]byte, n))
+		if _, err := Decrypt(payload, key); err == nil {
+			t.Errorf("expected error for %d-byte IV, got nil", n)
+		}
 	}
 }

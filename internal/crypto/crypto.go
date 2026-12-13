@@ -185,6 +185,12 @@ func Decrypt(payload *EncryptedPayload, key []byte) (string, error) {
 		return "", err
 	}
 
+	// gcm.Open panics on a nonce of the wrong length. The IV comes from the
+	// server, which is untrusted, so reject it here instead of crashing.
+	if len(iv) != gcm.NonceSize() {
+		return "", errors.New("invalid IV length")
+	}
+
 	plaintext, err := gcm.Open(nil, iv, ciphertext, nil)
 	if err != nil {
 		return "", errors.New("decryption failed — wrong key or corrupted data")
