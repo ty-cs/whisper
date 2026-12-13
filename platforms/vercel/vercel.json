@@ -1,4 +1,9 @@
 {
     "buildCommand": "cd ../.. && bun run build",
-    "crons": [{ "path": "/api/cron/redis", "schedule": "37 2 */3 * *" }]
+    "crons": [{ "path": "/api/cron/redis", "schedule": "37 2 */3 * *" }],
+    "git": {
+        "deploymentEnabled": {
+            "dependabot/**": false
+        }
+    }
 }
