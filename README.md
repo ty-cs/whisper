@@ -78,6 +78,7 @@ echo "my secret" | whisper create
 
 # Retrieve a secret
 whisper get "https://host/s/<id>#<key>"
+whisper get --quiet "https://host/s/<id>#<key>" > file.pdf  # save a file secret
 
 # Delete a secret
 whisper delete "https://host/s/<id>#<key>"

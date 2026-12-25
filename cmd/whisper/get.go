@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/ty-cs/whisper/internal/api"
@@ -26,7 +27,8 @@ func getCmd() *cobra.Command {
 The decryption key is extracted from the URL fragment (#).`,
 		Example: `  whisper get https://example.com/s/abc123#7KxB9...
   whisper https://example.com/s/abc123#7KxB9...
-  whisper get https://example.com/s/abc123 --password mypass --quiet`,
+  whisper get https://example.com/s/abc123#7KxB9... --password mypass --quiet
+  whisper get https://example.com/s/abc123#7KxB9... --quiet > report.pdf`,
 		Args:          cobra.ExactArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -38,8 +40,8 @@ The decryption key is extracted from the URL fragment (#).`,
 		},
 	}
 
-	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the plaintext (no TUI)")
-	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON {"plaintext":"..."}`)
+	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the plaintext or raw file contents (no TUI)")
+	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON {"plaintext":"..."}, or {"type":"file","name","mimeType","data"} for files`)
 	cmd.Flags().StringVarP(&password, "password", "p", "", "Password for password-protected secrets (headless only)")
 
 	return cmd
@@ -78,7 +80,7 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 		return err
 	}
 
-	var plaintext string
+	var decrypted *crypto.WhisperPayload
 	if resp.HasPassword {
 		if password == "" {
 			return fmt.Errorf("this secret is password-protected — run again with --password <password>")
@@ -98,7 +100,7 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 			Ciphertext: resp.Ciphertext,
 			IV:         resp.IV,
 		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		decrypted, err = crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return fmt.Errorf("wrong password — decryption failed")
 		}
@@ -111,19 +113,50 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 			Ciphertext: resp.Ciphertext,
 			IV:         resp.IV,
 		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		decrypted, err = crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return fmt.Errorf("decryption failed — the key in the URL may be wrong or the secret corrupted")
 		}
 	}
 
-	if jsonOutput {
-		data, _ := json.Marshal(map[string]string{"plaintext": plaintext})
-		fmt.Println(string(data))
-	} else {
-		fmt.Println(plaintext)
+	return writeSecret(decrypted, jsonOutput)
+}
+
+// writeSecret prints a decrypted secret to stdout. File contents are written
+// verbatim when stdout is redirected, and saved to disk when it is a terminal:
+// the secret may already be burned, so its bytes must not be lost.
+func writeSecret(secret *crypto.WhisperPayload, jsonOutput bool) error {
+	if secret.Type != "file" {
+		if jsonOutput {
+			data, _ := json.Marshal(map[string]string{"plaintext": secret.Text})
+			fmt.Println(string(data))
+		} else {
+			fmt.Println(secret.Text)
+		}
+		return nil
 	}
-	return nil
+
+	if jsonOutput {
+		data, _ := json.Marshal(map[string]any{
+			"type":     "file",
+			"name":     secret.Name,
+			"mimeType": secret.MimeType,
+			"data":     secret.Data, // base64-encoded by encoding/json
+		})
+		fmt.Println(string(data))
+		return nil
+	}
+
+	if isTerminal(os.Stdout) {
+		path, err := getUI.SaveFile(".", secret.Name, secret.Data)
+		if err != nil {
+			return fmt.Errorf("saving file: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "Saved to", path)
+		return nil
+	}
+	_, err := os.Stdout.Write(secret.Data)
+	return err
 }
 
 // parseWhisperURL extracts secret ID, key, and server base URL from

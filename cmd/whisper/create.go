@@ -35,7 +35,8 @@ func createCmd() *cobra.Command {
 		Long: `Open an interactive UI to type and encrypt a secret locally before uploading.
 Returns a shareable URL containing the decryption key.
 
-Reads from stdin if piped, skipping the typing interface.`,
+Reads from stdin if piped, skipping the typing interface. --text and --file
+take precedence over stdin. Prints only the URL when output is not a terminal.`,
 		Example: `  whisper create
   whisper create --text "my secret"
   whisper create --file credentials.txt
@@ -97,21 +98,12 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 	// Determine input source and enforce mutual exclusion
 	textChanged := cmd.Flags().Changed("text")
 	fileChanged := cmd.Flags().Changed("file")
-	stdinPiped := !isTerminalStdin()
-
-	sources := 0
-	if textChanged {
-		sources++
+	if textChanged && fileChanged {
+		return fmt.Errorf("multiple input sources; use only one of --text or --file")
 	}
-	if fileChanged {
-		sources++
-	}
-	if stdinPiped {
-		sources++
-	}
-	if sources > 1 {
-		return fmt.Errorf("multiple input sources; use only one of --text, --file, or piped stdin")
-	}
+	// Scripts, cron and CI often run without a terminal on stdin, so a
+	// non-terminal stdin only counts as input when no explicit source is given.
+	stdinPiped := !textChanged && !fileChanged && !isTerminal(os.Stdin)
 
 	var initialText string
 	var autoSubmit bool
@@ -150,8 +142,8 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		autoSubmit = true
 	}
 
-	// Headless path (--quiet or --json)
-	if quiet || jsonOutput {
+	// Headless path: requested explicitly, or the TUI has nowhere to draw
+	if quiet || jsonOutput || (autoSubmit && !isTerminal(os.Stdout)) {
 		if initialText == "" {
 			return fmt.Errorf("input required in headless mode; use --text, --file, or pipe stdin")
 		}
@@ -168,6 +160,7 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		ExpiresIn:        expires,
 		BurnAfterReading: burnAfterReading,
 		MaxViews:         maxViews,
+		MaxViewsSet:      cmd.Flags().Changed("max-views"),
 		InitialPassword:  password,
 	}
 	m := createUI.InitialModel(opts)
@@ -356,8 +349,8 @@ func resolveServer(flag string) string {
 	return DefaultBaseURL
 }
 
-func isTerminalStdin() bool {
-	fi, err := os.Stdin.Stat()
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
 	if err != nil {
 		return true
 	}
