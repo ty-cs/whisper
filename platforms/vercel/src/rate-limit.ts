@@ -2,6 +2,11 @@ import type { UpstashStorage } from './upstash-storage.js';
 
 const WINDOW_SECONDS = 60;
 
+/** The part of a Hono context that the limiter reads. */
+interface HeaderSource {
+    req: { header(name: string): string | undefined };
+}
+
 // Web requests reach this API through the web project's rewrite and may share
 // one proxy address, so the limit has to leave room for several people at once.
 export const MAX_CREATES_PER_WINDOW = 60;
@@ -15,7 +20,7 @@ export const MAX_CREATES_PER_WINDOW = 60;
 export function createLimiter(
     storage: Pick<UpstashStorage, 'count'>,
     secret: string,
-): (request: Request) => Promise<boolean> {
+): (c: HeaderSource) => Promise<boolean> {
     const encoder = new TextEncoder();
     const hmacKey = crypto.subtle.importKey(
         'raw',
@@ -25,9 +30,9 @@ export function createLimiter(
         ['sign'],
     );
 
-    return async (request) => {
+    return async (c) => {
         // Vercel sets this header itself; clients can't spoof it.
-        const address = request.headers.get('x-real-ip');
+        const address = c.req.header('x-real-ip');
         if (!address) return true;
 
         const digest = await crypto.subtle.sign(

@@ -13,7 +13,9 @@ function setup() {
         'test-secret',
     );
     const from = (ip: string) =>
-        allow(new Request('http://x', { headers: { 'x-real-ip': ip } }));
+        allow({
+            req: { header: (n) => (n === 'x-real-ip' ? ip : undefined) },
+        });
     return { counts, from };
 }
 

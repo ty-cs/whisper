@@ -3,7 +3,7 @@
  * Platform-agnostic: takes a StorageAdapter, returns a fully configured Hono app.
  */
 
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
@@ -38,7 +38,7 @@ export interface AppOptions {
      * If it throws, the request is allowed: a limiter outage must not take
      * secret creation down with it.
      */
-    allowCreate?: (request: Request) => Promise<boolean>;
+    allowCreate?: (c: Context) => Promise<boolean>;
 }
 
 /** True for a value that is absent or has the given primitive type. */
@@ -98,12 +98,10 @@ export function createApp(
     app.post(
         '/api/secrets',
         async (c, next) => {
-            const allowed = await options
-                .allowCreate?.(c.req.raw)
-                .catch((err) => {
-                    console.error('Rate limiter failed', err);
-                    return true;
-                });
+            const allowed = await options.allowCreate?.(c).catch((err) => {
+                console.error('Rate limiter failed', err);
+                return true;
+            });
             if (allowed === false) {
                 return c.json(
                     {
