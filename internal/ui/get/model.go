@@ -27,6 +27,9 @@ type (
 	errMsg struct {
 		err error
 	}
+	metaMsg struct {
+		meta *api.SecretMeta // nil if the server can't report it
+	}
 	fetchedMsg struct {
 		resp *api.GetResponse
 	}
@@ -56,7 +59,9 @@ type Model struct {
 	spinner       spinner.Model
 	passwordInput textinput.Model
 	vp            viewport.Model
+	meta          *api.SecretMeta
 	fetchedResp   *api.GetResponse
+	password      string // entered before the secret was fetched
 	payload       *crypto.WhisperPayload
 	savedPath     string
 	saveErr       error
@@ -124,7 +129,7 @@ func (m Model) isFile() bool {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		m.spinner.Tick,
-		m.fetch,
+		m.fetchMeta,
 	)
 }
 
@@ -174,13 +179,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.state == statePasswordInput && msg.Type == tea.KeyEnter {
 			password := m.passwordInput.Value()
+			if password == "" {
+				return m, nil
+			}
 			m.wrongPassword = false
+			if m.fetchedResp == nil {
+				m.password = password
+				return m.startFetch()
+			}
 			return m, m.decryptWithPassword(password)
 		}
 
 		if m.state == stateConfirmBurn && msg.Type == tea.KeyEnter {
+			if m.fetchedResp == nil {
+				return m.startFetch()
+			}
 			return m, m.decryptDirect(m.fetchedResp)
 		}
+
+	case metaMsg:
+		// Fetching may delete the secret, so ask for confirmation or the
+		// password first. Older servers have no metadata: fetch, then ask.
+		m.meta = msg.meta
+		switch {
+		case m.meta == nil:
+			return m, m.fetch
+		case m.meta.HasPassword:
+			m.burnWarning = m.meta.LastView()
+			m.state = statePasswordInput
+			m.passwordInput.Focus()
+			return m, textinput.Blink
+		case m.meta.LastView():
+			m.state = stateConfirmBurn
+			return m, nil
+		}
+		return m, m.fetch
 
 	case fetchedMsg:
 		m.fetchedResp = msg.resp
@@ -192,6 +225,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				"maxViews", msg.resp.MaxViews,
 				"viewCount", msg.resp.ViewCount,
 			)
+		}
+		if m.meta != nil {
+			// Already confirmed above.
+			if msg.resp.HasPassword {
+				m.state = statePasswordInput // allows retries if it is wrong
+				return m, m.decryptWithPassword(m.password)
+			}
+			return m, m.decryptDirect(msg.resp)
 		}
 		if msg.resp.BurnAfterReading && !msg.resp.HasPassword {
 			// Warn before consuming a burn-after-reading secret
@@ -315,6 +356,21 @@ func (m Model) View() string {
 	}
 
 	return styles.Base.Render(s.String() + "\n\n")
+}
+
+// startFetch shows the spinner while the secret is fetched.
+func (m Model) startFetch() (tea.Model, tea.Cmd) {
+	m.state = stateFetching
+	return m, tea.Batch(m.spinner.Tick, m.fetch)
+}
+
+// fetchMeta looks the secret up without using up a view.
+func (m Model) fetchMeta() tea.Msg {
+	meta, err := m.apiClient.GetSecretMeta(m.secretID)
+	if err != nil {
+		return errMsg{fmt.Errorf("failed to fetch secret: %w", err)}
+	}
+	return metaMsg{meta: meta}
 }
 
 // fetch fetches the encrypted payload from the server without decrypting.

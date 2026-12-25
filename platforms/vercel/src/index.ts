@@ -6,6 +6,7 @@
 import { type AppType, createApp } from '@whisper/core';
 // biome-ignore lint/correctness/noUnusedImports: required for Vercel zero-config Hono detection
 import { Hono } from 'hono';
+import { createLimiter } from './rate-limit.js';
 import { UpstashStorage } from './upstash-storage.js';
 
 const { UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN } = process.env;
@@ -21,7 +22,9 @@ const storage = new UpstashStorage(
     UPSTASH_REDIS_REST_TOKEN,
 );
 
-const app: AppType = createApp(storage);
+const app: AppType = createApp(storage, {
+    allowCreate: createLimiter(storage, UPSTASH_REDIS_REST_TOKEN),
+});
 
 app.get('/api/cron/redis', async (c) => {
     c.header('Cache-Control', 'no-store');

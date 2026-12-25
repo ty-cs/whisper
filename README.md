@@ -43,9 +43,10 @@ bun install
 bun run build    # bundle @whisper/crypto and @whisper/core
 bun run dev      # API server on :4000, in-memory storage
 API_URL=http://localhost:4000 bun run dev:web  # web UI on :3001 (separate terminal)
+export WHISPER_BASE_URL=http://localhost:3001  # point the CLI at it
 ```
 
-Open [http://localhost:3001](http://localhost:3001). The CLI also points here by default.
+Open [http://localhost:3001](http://localhost:3001).
 
 ## CLI
 
@@ -66,6 +67,8 @@ go build ./cmd/whisper
 ```
 
 ### Usage
+
+The CLI uses `https://whsp.vercel.app` unless you set `--server` or `WHISPER_BASE_URL`.
 
 ```bash
 # Create a secret interactively (TUI)
@@ -111,7 +114,8 @@ UPSTASH_REDIS_REST_TOKEN=your-token
 - Encryption: AES-256-GCM, 256-bit key, 12-byte random IV
 - Password KDF: PBKDF2-SHA256, 600,000 iterations; the 32-byte URL fragment key (`urlKey`) serves as the salt — never transmitted to the server
 - Key encoding: Base58 (Bitcoin alphabet, no ambiguous characters)
-- Max payload: 7 MB of ciphertext (server), which fits a file of about 3.9 MB; CLI stdin is capped at 512 KB
+- Max file size: 2.4 MB. Encoding adds 78%, and Vercel's default request body limit is 4.5 MB. CLI stdin is capped at 512 KB
+- Rate limit (Vercel deployment): 60 new secrets per minute per address. Only a keyed hash of the address is kept, for one minute
 - The server stores only ciphertext and IV — never the key or password salt
 
 If you find a security vulnerability, please disclose it responsibly by opening a private security advisory on GitHub rather than a public issue.

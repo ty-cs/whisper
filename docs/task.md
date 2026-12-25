@@ -49,7 +49,7 @@
 
 **What would change if read regions were added:**
 - Regular `GET` calls (plain reads) would be served from the nearest replica → eventual consistency.
-- However, `storage.get()` is **never called** by the API — all routes use `consume()`, `save()`, or `delete()`, which are all write operations routed to the primary.
+- However, `storage.get()` is only used by `GET /api/secrets/:id/meta`, which is advisory. Every route that returns or changes a secret uses `consume()`, `save()`, or `delete()`, which are all write operations routed to the primary.
 - Therefore, adding read regions would not affect correctness for this app. `readYourWrites` is not needed.
 
 **Eviction disabled — why:**

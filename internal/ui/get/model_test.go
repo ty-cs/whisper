@@ -72,3 +72,63 @@ func TestSaveFileStaysInDirAndKeepsExisting(t *testing.T) {
 		t.Error("existing file was overwritten")
 	}
 }
+
+func TestBurnSecretIsFetchedOnlyAfterConfirmation(t *testing.T) {
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	for _, tt := range []struct {
+		name string
+		meta api.SecretMeta
+		want state
+	}{
+		{"burn", api.SecretMeta{BurnAfterReading: true}, stateConfirmBurn},
+		{"last view", api.SecretMeta{MaxViews: 3, ViewCount: 2}, stateConfirmBurn},
+		{"password", api.SecretMeta{HasPassword: true, BurnAfterReading: true}, statePasswordInput},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var m tea.Model = InitialModel(nil, "id", "key")
+			m, _ = m.Update(metaMsg{meta: &tt.meta})
+			if got := m.(Model).state; got != tt.want {
+				t.Fatalf("state = %v, want %v", got, tt.want)
+			}
+			if !strings.Contains(m.View(), "permanently deleted") {
+				t.Error("missing deletion warning")
+			}
+			if tt.meta.HasPassword {
+				if m, _ = m.Update(enter); m.(Model).state != statePasswordInput {
+					t.Fatal("an empty password must not fetch the secret")
+				}
+				m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("pw")})
+			}
+			if m, _ = m.Update(enter); m.(Model).state != stateFetching {
+				t.Error("enter should fetch the secret")
+			}
+		})
+	}
+}
+
+func TestWrongPasswordCanBeRetriedAfterFetch(t *testing.T) {
+	urlKey, _ := crypto.GenerateKey()
+	key, _ := crypto.DeriveKeyFromPassword("s3cret", urlKey)
+	enc, _ := crypto.Encrypt("hello", key)
+	var m tea.Model = InitialModel(nil, "id", crypto.KeyToBase58(urlKey))
+	m, _ = m.Update(metaMsg{meta: &api.SecretMeta{HasPassword: true, BurnAfterReading: true}})
+
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	typeAndEnter := func(text string) (cmd tea.Cmd) {
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+		m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		return cmd
+	}
+	typeAndEnter("wrong")
+	m, cmd := m.Update(fetchedMsg{resp: &api.GetResponse{HasPassword: true, Ciphertext: enc.Ciphertext, IV: enc.IV}})
+	m, _ = m.Update(cmd())
+	if !m.(Model).wrongPassword {
+		t.Fatal("expected a retry prompt")
+	}
+	cmd = typeAndEnter("s3cret")
+	m, _ = m.Update(cmd())
+	if !strings.Contains(m.View(), "hello") {
+		t.Errorf("unexpected view:\n%s", m.View())
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -64,6 +65,10 @@ func runGet(rawURL, password string, quiet, jsonOutput bool) error {
 		return headlessGet(apiClient, id, keyStr, password, jsonOutput)
 	}
 
+	if _, err := decodeURLKey(keyStr); err != nil {
+		return err
+	}
+
 	// TUI path
 	m := getUI.InitialModel(apiClient, id, keyStr)
 	p := tea.NewProgram(m)
@@ -75,7 +80,33 @@ func runGet(rawURL, password string, quiet, jsonOutput bool) error {
 	return nil
 }
 
+var errPasswordRequired = errors.New("this secret is password-protected — run again with --password <password>")
+
+// decodeURLKey decodes the key in the URL fragment and checks its length.
+func decodeURLKey(base58Key string) ([]byte, error) {
+	if base58Key == "" {
+		return nil, fmt.Errorf("the URL is missing the decryption key fragment (the part after #)")
+	}
+	key, err := crypto.Base58ToKey(base58Key)
+	if err != nil || len(key) != 32 {
+		return nil, fmt.Errorf("the URL has an incomplete or corrupted decryption key")
+	}
+	return key, nil
+}
+
 func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput bool) error {
+	// Check everything we can before GetSecret, which may delete the secret.
+	meta, err := client.GetSecretMeta(id)
+	if err != nil {
+		return err
+	}
+	if meta != nil && meta.HasPassword && password == "" {
+		return errPasswordRequired
+	}
+	if _, err := decodeURLKey(base58Key); err != nil {
+		return err
+	}
+
 	resp, err := client.GetSecret(id)
 	if err != nil {
 		return err
@@ -84,10 +115,7 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 	var decrypted *crypto.WhisperPayload
 	if resp.HasPassword {
 		if password == "" {
-			return fmt.Errorf("this secret is password-protected — run again with --password <password>")
-		}
-		if base58Key == "" {
-			return fmt.Errorf("this secret is password-protected but the URL is missing the decryption key fragment — it may have been created with an older version of the CLI")
+			return errPasswordRequired
 		}
 		urlKeyBytes, err := crypto.Base58ToKey(base58Key)
 		if err != nil {

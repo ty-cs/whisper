@@ -25,7 +25,7 @@ func resolveVersion() string {
 }
 
 // DefaultBaseURL is the fallback server when no --server flag or WHISPER_BASE_URL env var is set.
-var DefaultBaseURL = "http://localhost:3001"
+var DefaultBaseURL = "https://whsp.vercel.app"
 
 func main() {
 	root := &cobra.Command{

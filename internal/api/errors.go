@@ -14,7 +14,8 @@ const (
 	ErrorCodeConflictingOptions = 1005
 
 	// 4xx resource errors
-	ErrorCodeNotFound = 1006
+	ErrorCodeNotFound    = 1006
+	ErrorCodeRateLimited = 1007
 
 	// 5xx
 	ErrorCodeInternalServerError = 5000

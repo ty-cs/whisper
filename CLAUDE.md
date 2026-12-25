@@ -109,13 +109,14 @@ The `#fragment` is never sent to the server. The CLI parses this in `cmd/whisper
 | GET | `/api/health` | Health check |
 | POST | `/api/secrets` | Create encrypted secret |
 | GET | `/api/secrets/:id` | Retrieve (and optionally burn) secret |
+| GET | `/api/secrets/:id/meta` | Flags and view count, without using up a view |
 | DELETE | `/api/secrets/:id` | Delete secret |
 
 `POST /api/secrets` accepts `{ ciphertext, iv, expiresIn, burnAfterReading?, maxViews?, hasPassword? }`. Valid `expiresIn` values: `5m`, `1h`, `24h`, `7d`, `30d`.
 
 ### CLI server resolution
 
-The CLI resolves the base URL in order: `--server` flag → `$WHISPER_BASE_URL` env var → `http://localhost:3001`.
+The CLI resolves the base URL in order: `--server` flag → `$WHISPER_BASE_URL` env var → `https://whsp.vercel.app`. For local work, set `WHISPER_BASE_URL=http://localhost:3001`.
 
 ## Development Conventions
 

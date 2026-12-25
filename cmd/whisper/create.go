@@ -19,6 +19,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// maxFileBytes is 2.4 MB. Files are base64-encoded twice (envelope, then
+// ciphertext), which adds 78%, and Vercel's default request body limit is 4.5 MB.
+const maxFileBytes = 24 * (1 << 20) / 10
+
 func createCmd() *cobra.Command {
 	var server string
 	var text string
@@ -113,7 +117,6 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		initialText = text
 		autoSubmit = true
 	} else if fileChanged {
-		const maxFileSize = 5 * 1024 * 1024 // 5 MB
 		fi, err := os.Stat(file)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -124,8 +127,8 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 			}
 			return fmt.Errorf("reading file: %w", err)
 		}
-		if fi.Size() > maxFileSize {
-			return fmt.Errorf("file too large: %q is %.1f MB; maximum is 5 MB", file, float64(fi.Size())/(1024*1024))
+		if fi.Size() > maxFileBytes {
+			return fmt.Errorf("file too large: %q is %.1f MB; maximum is %.1f MB", file, float64(fi.Size())/(1<<20), float64(maxFileBytes)/(1<<20))
 		}
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -161,8 +164,10 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		ExpiresIn:        expires,
 		BurnAfterReading: burnAfterReading,
 		MaxViews:         maxViews,
-		MaxViewsSet:      cmd.Flags().Changed("max-views"),
-		InitialPassword:  password,
+		// The editor shows its 1-view default; without it, honour the flag's
+		// documented default (0 = unlimited) as the headless path does.
+		MaxViewsSet:     autoSubmit || cmd.Flags().Changed("max-views"),
+		InitialPassword: password,
 	}
 	m := createUI.InitialModel(opts)
 	p := tea.NewProgram(m)

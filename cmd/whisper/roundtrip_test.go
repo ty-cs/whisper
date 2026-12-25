@@ -132,3 +132,50 @@ func TestDiscardedFileIsNotSaved(t *testing.T) {
 		t.Errorf("decrypted file was written to disk: %v", entries)
 	}
 }
+
+// A burn-after-reading secret must survive a get that can't succeed.
+func TestFailedGetDoesNotFetchSecret(t *testing.T) {
+	key, _ := crypto.GenerateKey()
+	validKey := crypto.KeyToBase58(key)
+	tests := []struct {
+		name, key, want string
+		hasPassword     bool
+	}{
+		{"no password given", validKey, "password-protected", true},
+		{"missing key", "", "missing the decryption key fragment", false},
+		{"truncated key", validKey[:20], "incomplete or corrupted", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/meta") {
+					t.Errorf("secret was fetched: %s", r.URL.Path)
+				}
+				json.NewEncoder(w).Encode(api.SecretMeta{BurnAfterReading: true, HasPassword: tt.hasPassword})
+			}))
+			defer srv.Close()
+			err := headlessGet(api.NewClient(srv.URL), "id", tt.key, "", false)
+			assertErrContains(t, err, tt.want)
+		})
+	}
+}
+
+// Servers without the metadata endpoint answer it with a plain 404.
+func TestGetFromOlderServer(t *testing.T) {
+	key, _ := crypto.GenerateKey()
+	enc, _ := crypto.Encrypt("hello", key)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/meta") {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(api.GetResponse{Ciphertext: enc.Ciphertext, IV: enc.IV})
+	}))
+	defer srv.Close()
+	got := captureStdout(t, func() error {
+		return headlessGet(api.NewClient(srv.URL), "id", crypto.KeyToBase58(key), "", false)
+	})
+	if got != "hello\n" {
+		t.Errorf("got %q", got)
+	}
+}
