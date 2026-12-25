@@ -136,7 +136,7 @@ func (c *Client) CreateSecret(req *CreateRequest) (*CreateResponse, error) {
 				return nil, fmt.Errorf("invalid request: %s", errResp.Error)
 			}
 		case 413:
-			return nil, fmt.Errorf("payload too large — maximum 1 MB")
+			return nil, fmt.Errorf("payload too large — maximum 2.4 MB as a file")
 		case 429:
 			return nil, fmt.Errorf("rate limited — please wait before creating another secret")
 		default:
@@ -181,6 +181,49 @@ func (c *Client) DeleteSecret(id string) error {
 	}
 
 	return nil
+}
+
+// SecretMeta is returned from GET /api/secrets/:id/meta. Reading it does not
+// count as a view.
+type SecretMeta struct {
+	Code             int   `json:"code"`
+	BurnAfterReading bool  `json:"burnAfterReading"`
+	HasPassword      bool  `json:"hasPassword"`
+	ExpiresAt        int64 `json:"expiresAt"`
+	MaxViews         int   `json:"maxViews"`
+	ViewCount        int   `json:"viewCount"`
+}
+
+// LastView reports whether fetching the secret now will delete it.
+func (m *SecretMeta) LastView() bool {
+	return m.BurnAfterReading || (m.MaxViews > 0 && m.ViewCount+1 >= m.MaxViews)
+}
+
+// GetSecretMeta looks a secret up without using up a view. It returns nil and
+// no error when the server is too old to have the endpoint.
+func (c *Client) GetSecretMeta(id string) (*SecretMeta, error) {
+	resp, err := c.HTTPClient.Get(c.BaseURL + "/api/secrets/" + id + "/meta")
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the server at %s — check the address and your internet connection", c.BaseURL)
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		SecretMeta
+		Error string `json:"error"`
+	}
+	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
+	switch {
+	case resp.StatusCode == 404 && body.Code == ErrorCodeNotFound:
+		return nil, fmt.Errorf("secret not found — it may have expired or already been read")
+	case resp.StatusCode == 404:
+		return nil, nil
+	case resp.StatusCode != 200:
+		return nil, fmt.Errorf("server error (%d): %s", resp.StatusCode, body.Error)
+	case decodeErr != nil:
+		return nil, fmt.Errorf("decode response: %w", decodeErr)
+	}
+	return &body.SecretMeta, nil
 }
 
 // GetSecret retrieves an encrypted secret from the server.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
     CreateSecretResponse,
     DeleteSecretResponse,
@@ -263,5 +263,76 @@ describe('@whisper/core app', () => {
             code: number;
         };
         expect(secondDeleteBody.code).toBe(ErrorCode.NOT_FOUND);
+    });
+
+    it.each([
+        { maxViews: 'abc' },
+        { maxViews: 1.5 },
+        { ciphertext: 12345 },
+        { iv: ['iv'] },
+        { hasPassword: 'yes' },
+        { burnAfterReading: 1 },
+    ])('should reject invalid field types: %j', async (fields) => {
+        const app = createApp(new MemoryStorage());
+        const res = await app.request('/api/secrets', {
+            method: 'POST',
+            body: JSON.stringify({ ciphertext: 'c', iv: 'iv', ...fields }),
+            headers: { 'Content-Type': 'application/json' },
+        });
+        expect(res.status).toBe(400);
+    });
+
+    it('should return metadata without using up a view', async () => {
+        const app = createApp(new MemoryStorage());
+        const createRes = await app.request('/api/secrets', {
+            method: 'POST',
+            body: JSON.stringify({
+                ciphertext: 'c',
+                iv: 'iv',
+                burnAfterReading: true,
+                hasPassword: true,
+            }),
+            headers: { 'Content-Type': 'application/json' },
+        });
+        const { id } = (await createRes.json()) as CreateSecretResponse;
+
+        for (let i = 0; i < 2; i++) {
+            const res = await app.request(`/api/secrets/${id}/meta`);
+            expect(res.status).toBe(200);
+            const meta = await res.json();
+            expect(meta).toMatchObject({
+                burnAfterReading: true,
+                hasPassword: true,
+                viewCount: 0,
+            });
+            expect(meta).not.toHaveProperty('ciphertext');
+        }
+
+        expect((await app.request(`/api/secrets/${id}`)).status).toBe(200);
+        expect((await app.request(`/api/secrets/${id}/meta`)).status).toBe(404);
+    });
+
+    it('should apply the create limiter, and allow creation if it fails', async () => {
+        const create = (allowCreate: () => Promise<boolean>) =>
+            createApp(new MemoryStorage(), { allowCreate }).request(
+                '/api/secrets',
+                {
+                    method: 'POST',
+                    body: JSON.stringify({ ciphertext: 'c', iv: 'iv' }),
+                    headers: { 'Content-Type': 'application/json' },
+                },
+            );
+
+        const limited = await create(async () => false);
+        expect(limited.status).toBe(429);
+        expect(await limited.json()).toMatchObject({
+            code: ErrorCode.RATE_LIMITED,
+        });
+
+        const logged = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const res = await create(() => Promise.reject(new Error('down')));
+        expect(res.status).toBe(201);
+        expect(logged).toHaveBeenCalled();
+        logged.mockRestore();
     });
 });

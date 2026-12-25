@@ -22,15 +22,22 @@ import (
 // Msg types
 type (
 	successMsg struct {
-		plaintext string
+		payload *crypto.WhisperPayload
 	}
 	errMsg struct {
 		err error
+	}
+	metaMsg struct {
+		meta *api.SecretMeta // nil if the server can't report it
 	}
 	fetchedMsg struct {
 		resp *api.GetResponse
 	}
 	copiedMsg struct{}
+	savedMsg  struct {
+		path string
+		err  error
+	}
 )
 
 type state int
@@ -52,8 +59,12 @@ type Model struct {
 	spinner       spinner.Model
 	passwordInput textinput.Model
 	vp            viewport.Model
+	meta          *api.SecretMeta
 	fetchedResp   *api.GetResponse
-	plaintext     string
+	password      string // entered before the secret was fetched
+	payload       *crypto.WhisperPayload
+	savedPath     string
+	saveErr       error
 	err           error
 	wrongPassword bool
 	burnWarning   bool // show burn notice alongside password prompt
@@ -104,10 +115,21 @@ func copyToClipboard(text string) tea.Cmd {
 	}
 }
 
+func saveToDisk(payload *crypto.WhisperPayload) tea.Cmd {
+	return func() tea.Msg {
+		path, err := SaveFile(".", payload.Name, payload.Data)
+		return savedMsg{path: path, err: err}
+	}
+}
+
+func (m Model) isFile() bool {
+	return m.payload != nil && m.payload.Type == "file"
+}
+
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		m.spinner.Tick,
-		m.fetch,
+		m.fetchMeta,
 	)
 }
 
@@ -146,20 +168,52 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 		case "c", "C":
-			if m.state == stateDone {
-				return m, copyToClipboard(m.plaintext)
+			if m.state == stateDone && !m.isFile() {
+				return m, copyToClipboard(m.payload.Text)
+			}
+		case "s", "S":
+			if m.state == stateDone && m.isFile() && m.savedPath == "" {
+				return m, saveToDisk(m.payload)
 			}
 		}
 
 		if m.state == statePasswordInput && msg.Type == tea.KeyEnter {
 			password := m.passwordInput.Value()
+			if password == "" {
+				return m, nil
+			}
 			m.wrongPassword = false
+			if m.fetchedResp == nil {
+				m.password = password
+				return m.startFetch()
+			}
 			return m, m.decryptWithPassword(password)
 		}
 
 		if m.state == stateConfirmBurn && msg.Type == tea.KeyEnter {
+			if m.fetchedResp == nil {
+				return m.startFetch()
+			}
 			return m, m.decryptDirect(m.fetchedResp)
 		}
+
+	case metaMsg:
+		// Fetching may delete the secret, so ask for confirmation or the
+		// password first. Older servers have no metadata: fetch, then ask.
+		m.meta = msg.meta
+		switch {
+		case m.meta == nil:
+			return m, m.fetch
+		case m.meta.HasPassword:
+			m.burnWarning = m.meta.LastView()
+			m.state = statePasswordInput
+			m.passwordInput.Focus()
+			return m, textinput.Blink
+		case m.meta.LastView():
+			m.state = stateConfirmBurn
+			return m, nil
+		}
+		return m, m.fetch
 
 	case fetchedMsg:
 		m.fetchedResp = msg.resp
@@ -171,6 +225,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				"maxViews", msg.resp.MaxViews,
 				"viewCount", msg.resp.ViewCount,
 			)
+		}
+		if m.meta != nil {
+			// Already confirmed above.
+			if msg.resp.HasPassword {
+				m.state = statePasswordInput // allows retries if it is wrong
+				return m, m.decryptWithPassword(m.password)
+			}
+			return m, m.decryptDirect(msg.resp)
 		}
 		if msg.resp.BurnAfterReading && !msg.resp.HasPassword {
 			// Warn before consuming a burn-after-reading secret
@@ -190,12 +252,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case successMsg:
 		m.state = stateDone
-		m.plaintext = msg.plaintext
-		m.vp.SetContent(msg.plaintext)
+		m.payload = msg.payload
+		if !m.isFile() {
+			m.vp.SetContent(msg.payload.Text)
+		}
 		return m, nil // linger — user presses Q to quit
 
 	case copiedMsg:
 		m.copied = true
+		return m, nil
+
+	case savedMsg:
+		m.savedPath, m.saveErr = msg.path, msg.err
 		return m, nil
 
 	case errMsg:
@@ -254,7 +322,13 @@ func (m Model) View() string {
 	case stateDone:
 		s.WriteString(styles.GutterBrand.Render(" ◆") + "  " + styles.Highlight.Render("Decrypted."))
 		s.WriteString("\n\n")
-		s.WriteString(m.vp.View())
+		if m.isFile() {
+			s.WriteString(styles.Indent.Render(styles.HighlightText.Render(safeFilename(m.payload.Name))))
+			s.WriteString("\n")
+			s.WriteString(styles.Indent.Render(styles.Muted.Render(fmt.Sprintf("File · %.1f KB", float64(len(m.payload.Data))/1024))))
+		} else {
+			s.WriteString(m.vp.View())
+		}
 		s.WriteString("\n\n")
 		s.WriteString(styles.Indent.Render(styles.Muted.Render("Decrypted locally. The server cannot read this.")))
 		if m.fetchedResp != nil {
@@ -262,7 +336,16 @@ func (m Model) View() string {
 			s.WriteString(styles.Indent.Render(styles.Muted.Render(formatMeta(m.fetchedResp))))
 		}
 		s.WriteString("\n\n")
-		if m.copied {
+		if m.isFile() {
+			switch {
+			case m.savedPath != "":
+				s.WriteString(styles.GutterSuccess.Render(" ✓") + "  " + styles.SuccessText.Render("Saved to "+m.savedPath+"   ") + styles.Muted.Render("[Q] Quit"))
+			case m.saveErr != nil:
+				s.WriteString(styles.GutterError.Render(" ✗") + "  " + styles.Muted.Render(fmt.Sprintf("Could not save: %v   [S] Retry   [Q] Quit", m.saveErr)))
+			default:
+				s.WriteString(styles.Muted.Render("    [S] Save to current directory   [Q] Quit"))
+			}
+		} else if m.copied {
 			s.WriteString(styles.GutterSuccess.Render(" ✓") + "  " + styles.SuccessText.Render("Copied!   ") + styles.Muted.Render("[Q] Quit"))
 		} else {
 			s.WriteString(styles.Muted.Render("    [C] Copy to clipboard   [Q] Quit   [↑/↓] Scroll   [PgUp/PgDn] Page"))
@@ -273,6 +356,21 @@ func (m Model) View() string {
 	}
 
 	return styles.Base.Render(s.String() + "\n\n")
+}
+
+// startFetch shows the spinner while the secret is fetched.
+func (m Model) startFetch() (tea.Model, tea.Cmd) {
+	m.state = stateFetching
+	return m, tea.Batch(m.spinner.Tick, m.fetch)
+}
+
+// fetchMeta looks the secret up without using up a view.
+func (m Model) fetchMeta() tea.Msg {
+	meta, err := m.apiClient.GetSecretMeta(m.secretID)
+	if err != nil {
+		return errMsg{fmt.Errorf("failed to fetch secret: %w", err)}
+	}
+	return metaMsg{meta: meta}
 }
 
 // fetch fetches the encrypted payload from the server without decrypting.
@@ -297,12 +395,12 @@ func (m Model) decryptDirect(resp *api.GetResponse) tea.Cmd {
 			IV:         resp.IV,
 		}
 
-		plaintext, err := crypto.Decrypt(payload, keyBytes)
+		decrypted, err := crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return errMsg{fmt.Errorf("failed to decrypt (wrong or corrupted key)")}
 		}
 
-		return successMsg{plaintext: plaintext}
+		return successMsg{payload: decrypted}
 	}
 }
 
@@ -373,11 +471,11 @@ func (m Model) decryptWithPassword(password string) tea.Cmd {
 			IV:         resp.IV,
 		}
 
-		plaintext, err := crypto.Decrypt(payload, keyBytes)
+		decrypted, err := crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return errMsg{fmt.Errorf("wrong password")}
 		}
 
-		return successMsg{plaintext: plaintext}
+		return successMsg{payload: decrypted}
 	}
 }

@@ -14,6 +14,10 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { createSecret } from '@/lib/api';
 
+// Files are base64-encoded twice (envelope, then ciphertext), which adds 78%.
+// 2.4 MB is the most that fits Vercel's default 4.5 MB request body limit.
+const MAX_FILE_MB = 2.4;
+
 export default function Home() {
   const [mode, setMode] = useState<'text' | 'file'>('text');
   const [text, setText] = useState('');
@@ -81,8 +85,8 @@ export default function Home() {
       }
     } else {
       if (!selectedFile) return;
-      if (selectedFile.size > 5 * 1024 * 1024) {
-        toast.error('FILE_TOO_LARGE. Maximum size is 5 MB.');
+      if (selectedFile.size > MAX_FILE_MB * 1024 * 1024) {
+        toast.error(`FILE_TOO_LARGE. Maximum size is ${MAX_FILE_MB} MB.`);
         return;
       }
     }
@@ -296,7 +300,7 @@ export default function Home() {
                     Drop file here
                   </p>
                   <p className="text-[10px] text-[var(--muted-fg)] uppercase tracking-wide mt-1">
-                    Images, PDFs, archives · Max 5 MB
+                    Images, PDFs, archives · Max {MAX_FILE_MB} MB
                   </p>
                 </div>
                 <button

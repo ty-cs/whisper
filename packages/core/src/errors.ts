@@ -14,6 +14,7 @@ export const ErrorCode = {
 
     // 4xx resource errors
     NOT_FOUND: 1006,
+    RATE_LIMITED: 1007,
 
     // 5xx
     INTERNAL_SERVER_ERROR: 5000,

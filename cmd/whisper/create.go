@@ -15,8 +15,13 @@ import (
 	createUI "github.com/ty-cs/whisper/internal/ui/create"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
+
+// maxFileBytes is 2.4 MB. Files are base64-encoded twice (envelope, then
+// ciphertext), which adds 78%, and Vercel's default request body limit is 4.5 MB.
+const maxFileBytes = 24 * (1 << 20) / 10
 
 func createCmd() *cobra.Command {
 	var server string
@@ -35,7 +40,8 @@ func createCmd() *cobra.Command {
 		Long: `Open an interactive UI to type and encrypt a secret locally before uploading.
 Returns a shareable URL containing the decryption key.
 
-Reads from stdin if piped, skipping the typing interface.`,
+Reads from stdin if piped, skipping the typing interface. --text and --file
+take precedence over stdin. Prints only the URL when output is not a terminal.`,
 		Example: `  whisper create
   whisper create --text "my secret"
   whisper create --file credentials.txt
@@ -97,21 +103,12 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 	// Determine input source and enforce mutual exclusion
 	textChanged := cmd.Flags().Changed("text")
 	fileChanged := cmd.Flags().Changed("file")
-	stdinPiped := !isTerminalStdin()
-
-	sources := 0
-	if textChanged {
-		sources++
+	if textChanged && fileChanged {
+		return fmt.Errorf("multiple input sources; use only one of --text or --file")
 	}
-	if fileChanged {
-		sources++
-	}
-	if stdinPiped {
-		sources++
-	}
-	if sources > 1 {
-		return fmt.Errorf("multiple input sources; use only one of --text, --file, or piped stdin")
-	}
+	// Scripts, cron and CI often run without a terminal on stdin, so a
+	// non-terminal stdin only counts as input when no explicit source is given.
+	stdinPiped := !textChanged && !fileChanged && !isCharDevice(os.Stdin)
 
 	var initialText string
 	var autoSubmit bool
@@ -120,7 +117,6 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		initialText = text
 		autoSubmit = true
 	} else if fileChanged {
-		const maxFileSize = 5 * 1024 * 1024 // 5 MB
 		fi, err := os.Stat(file)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -131,8 +127,8 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 			}
 			return fmt.Errorf("reading file: %w", err)
 		}
-		if fi.Size() > maxFileSize {
-			return fmt.Errorf("file too large: %q is %.1f MB; maximum is 5 MB", file, float64(fi.Size())/(1024*1024))
+		if fi.Size() > maxFileBytes {
+			return fmt.Errorf("file too large: %q is %.1f MB; maximum is %.1f MB", file, float64(fi.Size())/(1<<20), float64(maxFileBytes)/(1<<20))
 		}
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -150,8 +146,8 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		autoSubmit = true
 	}
 
-	// Headless path (--quiet or --json)
-	if quiet || jsonOutput {
+	// Headless path: requested explicitly, or the TUI has nowhere to draw
+	if quiet || jsonOutput || (autoSubmit && !isatty.IsTerminal(os.Stdout.Fd())) {
 		if initialText == "" {
 			return fmt.Errorf("input required in headless mode; use --text, --file, or pipe stdin")
 		}
@@ -168,7 +164,10 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 		ExpiresIn:        expires,
 		BurnAfterReading: burnAfterReading,
 		MaxViews:         maxViews,
-		InitialPassword:  password,
+		// The editor shows its 1-view default; without it, honour the flag's
+		// documented default (0 = unlimited) as the headless path does.
+		MaxViewsSet:     autoSubmit || cmd.Flags().Changed("max-views"),
+		InitialPassword: password,
 	}
 	m := createUI.InitialModel(opts)
 	p := tea.NewProgram(m)
@@ -356,8 +355,10 @@ func resolveServer(flag string) string {
 	return DefaultBaseURL
 }
 
-func isTerminalStdin() bool {
-	fi, err := os.Stdin.Stat()
+// isCharDevice reports whether f is a terminal or another character device.
+// Used for stdin, where /dev/null should count as "no input piped".
+func isCharDevice(f *os.File) bool {
+	fi, err := f.Stat()
 	if err != nil {
 		return true
 	}

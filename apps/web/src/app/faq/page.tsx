@@ -228,7 +228,7 @@ const faqs = [
             ['Storage backend', 'Upstash Redis via HTTP (server-side)'],
             [
               'CLI interop',
-              'Go CLI uses identical AES-256-GCM + Base58 (cross-compatible for non-password secrets)',
+              'Go CLI uses identical AES-256-GCM + Base58 + PBKDF2 key derivation',
             ],
             [
               'Runtime',

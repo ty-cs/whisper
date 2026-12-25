@@ -2,6 +2,7 @@ package create
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/atotto/clipboard"
@@ -27,7 +28,7 @@ const (
 )
 
 var expiryOptions = []string{"5m", "1h", "24h", "7d", "30d"}
-var maxViewsOptions = []int{1, 2, 5, 10, 0} // 0 = unlimited
+var defaultMaxViewsOptions = []int{1, 2, 5, 10, 0} // 0 = unlimited
 
 // Options configures the create model. Flag values wire into TUI initial state
 // and serve as the headless encryption parameters.
@@ -38,6 +39,7 @@ type Options struct {
 	ExpiresIn        string // must be a valid expiryOptions value (e.g. "24h")
 	BurnAfterReading bool
 	MaxViews         int
+	MaxViewsSet      bool // false = MaxViews not chosen; default to 1 view
 	InitialPassword  string
 }
 
@@ -62,6 +64,7 @@ type Model struct {
 	// Options
 	burnAfterReading bool
 	expiryIndex      int
+	maxViewsOptions  []int // values cycled by Ctrl+V
 	maxViewsIndex    int
 	passwordEnabled  bool
 	password         string
@@ -120,14 +123,14 @@ func InitialModel(opts Options) Model {
 		}
 	}
 
-	// Map MaxViews to index (0 = not set → default index 0 = 1 view)
+	// Select the requested view limit, adding it to the cycle if it isn't a preset
+	maxViewsOptions := defaultMaxViewsOptions
 	maxViewsIndex := 0
-	if opts.MaxViews != 0 {
-		for i, mv := range maxViewsOptions {
-			if mv == opts.MaxViews {
-				maxViewsIndex = i
-				break
-			}
+	if opts.MaxViewsSet {
+		maxViewsIndex = slices.Index(maxViewsOptions, opts.MaxViews)
+		if maxViewsIndex == -1 {
+			maxViewsOptions = append([]int{opts.MaxViews}, maxViewsOptions...)
+			maxViewsIndex = 0
 		}
 	}
 
@@ -139,6 +142,7 @@ func InitialModel(opts Options) Model {
 		spinner:          s,
 		burnAfterReading: opts.BurnAfterReading,
 		expiryIndex:      expiryIndex,
+		maxViewsOptions:  maxViewsOptions,
 		maxViewsIndex:    maxViewsIndex,
 		passwordEnabled:  opts.InitialPassword != "",
 		password:         opts.InitialPassword,
@@ -198,12 +202,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Option toggles (only in stateInput) — intercept before textarea
 		if m.state == stateInput {
-			// '?' must be caught before the textarea consumes it
-			if msg.String() == "?" {
+			// Only bind control keys here: printable ones belong to the secret.
+			switch msg.String() {
+			case "ctrl+g":
 				m.showHelp = !m.showHelp
 				return m, nil
-			}
-			switch msg.String() {
 			case "ctrl+b":
 				m.burnAfterReading = !m.burnAfterReading
 				return m, nil
@@ -212,7 +215,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case "ctrl+v":
 				if !m.burnAfterReading {
-					m.maxViewsIndex = (m.maxViewsIndex + 1) % len(maxViewsOptions)
+					m.maxViewsIndex = (m.maxViewsIndex + 1) % len(m.maxViewsOptions)
 				}
 				return m, nil
 			case "ctrl+p":
@@ -283,7 +286,7 @@ func (m Model) View() string {
 		if m.burnAfterReading {
 			s.WriteString(styles.Muted.Render("1 (burn locked)"))
 		} else {
-			s.WriteString(styles.HighlightText.Render(formatMaxViews(maxViewsOptions[m.maxViewsIndex])))
+			s.WriteString(styles.HighlightText.Render(formatMaxViews(m.maxViewsOptions[m.maxViewsIndex])))
 		}
 		s.WriteString("\n")
 
@@ -308,11 +311,11 @@ func (m Model) View() string {
 			s.WriteString("\n")
 			s.WriteString(styles.Muted.Render("  [Ctrl+P]  Toggle password protection"))
 			s.WriteString("\n")
-			s.WriteString(styles.Muted.Render("  [?]       Toggle this help"))
+			s.WriteString(styles.Muted.Render("  [Ctrl+G]  Toggle this help"))
 			s.WriteString("\n")
 			s.WriteString(styles.Muted.Render("  [Esc]     Quit"))
 		} else {
-			s.WriteString(styles.Muted.Render("[?] Help   [Ctrl+S] Submit   [Esc] Quit"))
+			s.WriteString(styles.Muted.Render("[Ctrl+G] Help   [Ctrl+S] Submit   [Esc] Quit"))
 		}
 
 	case statePasswordInput:
@@ -410,7 +413,7 @@ func (m Model) encryptAndUpload() tea.Msg {
 		}
 	}
 
-	maxViews := maxViewsOptions[m.maxViewsIndex]
+	maxViews := m.maxViewsOptions[m.maxViewsIndex]
 	if m.burnAfterReading {
 		maxViews = 1
 	}

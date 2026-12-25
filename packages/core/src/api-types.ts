@@ -27,6 +27,14 @@ export interface GetSecretResponse extends ApiResponse {
     maxViews: number;
     viewCount: number;
 }
+/** What a client can learn about a secret without using up a view. */
+export interface GetSecretMetaResponse extends ApiResponse {
+    burnAfterReading: boolean;
+    hasPassword: boolean;
+    expiresAt: number;
+    maxViews: number;
+    viewCount: number;
+}
 export interface DeleteSecretResponse extends ApiResponse {
     deleted: boolean;
 }

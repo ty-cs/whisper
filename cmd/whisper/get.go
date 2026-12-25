@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/ty-cs/whisper/internal/api"
@@ -11,6 +13,7 @@ import (
 	getUI "github.com/ty-cs/whisper/internal/ui/get"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
@@ -26,7 +29,8 @@ func getCmd() *cobra.Command {
 The decryption key is extracted from the URL fragment (#).`,
 		Example: `  whisper get https://example.com/s/abc123#7KxB9...
   whisper https://example.com/s/abc123#7KxB9...
-  whisper get https://example.com/s/abc123 --password mypass --quiet`,
+  whisper get https://example.com/s/abc123#7KxB9... --password mypass --quiet
+  whisper get https://example.com/s/abc123#7KxB9... --quiet > report.pdf`,
 		Args:          cobra.ExactArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -38,8 +42,8 @@ The decryption key is extracted from the URL fragment (#).`,
 		},
 	}
 
-	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the plaintext (no TUI)")
-	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON {"plaintext":"..."}`)
+	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the plaintext or raw file contents (no TUI)")
+	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, `Output JSON {"plaintext":"..."}, or {"type":"file","name","mimeType","data"} for files`)
 	cmd.Flags().StringVarP(&password, "password", "p", "", "Password for password-protected secrets (headless only)")
 
 	return cmd
@@ -61,6 +65,10 @@ func runGet(rawURL, password string, quiet, jsonOutput bool) error {
 		return headlessGet(apiClient, id, keyStr, password, jsonOutput)
 	}
 
+	if _, err := decodeURLKey(keyStr); err != nil {
+		return err
+	}
+
 	// TUI path
 	m := getUI.InitialModel(apiClient, id, keyStr)
 	p := tea.NewProgram(m)
@@ -72,19 +80,42 @@ func runGet(rawURL, password string, quiet, jsonOutput bool) error {
 	return nil
 }
 
+var errPasswordRequired = errors.New("this secret is password-protected — run again with --password <password>")
+
+// decodeURLKey decodes the key in the URL fragment and checks its length.
+func decodeURLKey(base58Key string) ([]byte, error) {
+	if base58Key == "" {
+		return nil, fmt.Errorf("the URL is missing the decryption key fragment (the part after #)")
+	}
+	key, err := crypto.Base58ToKey(base58Key)
+	if err != nil || len(key) != 32 {
+		return nil, fmt.Errorf("the URL has an incomplete or corrupted decryption key")
+	}
+	return key, nil
+}
+
 func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput bool) error {
+	// Check everything we can before GetSecret, which may delete the secret.
+	meta, err := client.GetSecretMeta(id)
+	if err != nil {
+		return err
+	}
+	if meta != nil && meta.HasPassword && password == "" {
+		return errPasswordRequired
+	}
+	if _, err := decodeURLKey(base58Key); err != nil {
+		return err
+	}
+
 	resp, err := client.GetSecret(id)
 	if err != nil {
 		return err
 	}
 
-	var plaintext string
+	var decrypted *crypto.WhisperPayload
 	if resp.HasPassword {
 		if password == "" {
-			return fmt.Errorf("this secret is password-protected — run again with --password <password>")
-		}
-		if base58Key == "" {
-			return fmt.Errorf("this secret is password-protected but the URL is missing the decryption key fragment — it may have been created with an older version of the CLI")
+			return errPasswordRequired
 		}
 		urlKeyBytes, err := crypto.Base58ToKey(base58Key)
 		if err != nil {
@@ -98,7 +129,7 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 			Ciphertext: resp.Ciphertext,
 			IV:         resp.IV,
 		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		decrypted, err = crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return fmt.Errorf("wrong password — decryption failed")
 		}
@@ -111,19 +142,50 @@ func headlessGet(client *api.Client, id, base58Key, password string, jsonOutput 
 			Ciphertext: resp.Ciphertext,
 			IV:         resp.IV,
 		}
-		plaintext, err = crypto.Decrypt(payload, keyBytes)
+		decrypted, err = crypto.DecryptPayload(payload, keyBytes)
 		if err != nil {
 			return fmt.Errorf("decryption failed — the key in the URL may be wrong or the secret corrupted")
 		}
 	}
 
-	if jsonOutput {
-		data, _ := json.Marshal(map[string]string{"plaintext": plaintext})
-		fmt.Println(string(data))
-	} else {
-		fmt.Println(plaintext)
+	return writeSecret(decrypted, jsonOutput)
+}
+
+// writeSecret prints a decrypted secret to stdout. File contents are written
+// verbatim when stdout is redirected, and saved to disk when it is a terminal:
+// the secret may already be burned, so its bytes must not be lost.
+func writeSecret(secret *crypto.WhisperPayload, jsonOutput bool) error {
+	if secret.Type != "file" {
+		if jsonOutput {
+			data, _ := json.Marshal(map[string]string{"plaintext": secret.Text})
+			fmt.Println(string(data))
+		} else {
+			fmt.Println(secret.Text)
+		}
+		return nil
 	}
-	return nil
+
+	if jsonOutput {
+		data, _ := json.Marshal(map[string]any{
+			"type":     "file",
+			"name":     secret.Name,
+			"mimeType": secret.MimeType,
+			"data":     secret.Data, // base64-encoded by encoding/json
+		})
+		fmt.Println(string(data))
+		return nil
+	}
+
+	if isatty.IsTerminal(os.Stdout.Fd()) {
+		path, err := getUI.SaveFile(".", secret.Name, secret.Data)
+		if err != nil {
+			return fmt.Errorf("saving file: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "Saved to", path)
+		return nil
+	}
+	_, err := os.Stdout.Write(secret.Data)
+	return err
 }
 
 // parseWhisperURL extracts secret ID, key, and server base URL from

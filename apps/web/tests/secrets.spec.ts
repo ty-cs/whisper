@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
 // ─── Helper ──────────────────────────────────────────────────────────────────
@@ -66,8 +67,14 @@ test.describe('Create secret form', () => {
 
   test('ENCRYPT button enables once text is entered', async ({ page }) => {
     await page.goto('/');
-    await page.locator('#text').fill('hello');
-    await expect(page.getByRole('button', { name: /ENCRYPT/ })).toBeEnabled();
+    // Text filled before React hydrates is ignored, so retry until it registers.
+    await expect(async () => {
+      await page.locator('#text').fill('');
+      await page.locator('#text').fill('hello');
+      await expect(page.getByRole('button', { name: /ENCRYPT/ })).toBeEnabled({
+        timeout: 1000,
+      });
+    }).toPass();
   });
 
   test('burn-after-reading toggle locks maxViews to 1', async ({ page }) => {
@@ -345,6 +352,49 @@ test.describe('Expiry options', () => {
   }
 });
 
+// ─── File secrets ─────────────────────────────────────────────────────────────
+
+test.describe('File secrets', () => {
+  async function chooseFile(page: Page, name: string, buffer: Buffer) {
+    await page.goto('/');
+    await expect(async () => {
+      await page.getByRole('button', { name: '[ FILE ]' }).click();
+      await expect(page.locator('#file-input')).toBeAttached({ timeout: 1000 });
+    }).toPass();
+    await page
+      .locator('#file-input')
+      .setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+    await page.getByRole('button', { name: /ENCRYPT/ }).click();
+  }
+
+  test('largest allowed file uploads and downloads unchanged', async ({
+    page,
+  }) => {
+    const contents = Buffer.alloc(Math.floor(2.4 * 1024 * 1024), 'whisper');
+    const request = page.waitForRequest(
+      (r) => r.method() === 'POST' && r.url().endsWith('/api/secrets'),
+    );
+    await chooseFile(page, 'big.bin', contents);
+    // Vercel rejects request bodies over 4.5 MB by default.
+    const headers = await (await request).allHeaders();
+    expect(Number(headers['content-length'])).toBeLessThan(4_500_000);
+    await expect(page.getByText('ENCRYPTION SUCCESSFUL')).toBeVisible();
+
+    const shareUrl = await page.getByTestId('share-url').textContent();
+    await page.goto(shareUrl?.trim() ?? '');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: /DOWNLOAD_FILE/ }).click();
+    expect((await download).suggestedFilename()).toBe('big.bin');
+    const saved = await readFile(await (await download).path());
+    expect(saved.equals(contents)).toBe(true);
+  });
+
+  test('file over the limit is rejected before upload', async ({ page }) => {
+    await chooseFile(page, 'huge.bin', Buffer.alloc(2.5 * 1024 * 1024));
+    await expect(page.getByText(/FILE_TOO_LARGE/)).toBeVisible();
+  });
+});
+
 // ─── Payload size guard ───────────────────────────────────────────────────────
 
 test.describe('Payload size guard', () => {
@@ -414,7 +464,7 @@ test.describe('Error states', () => {
 
     // Navigate to secret 1's path but with secret 2's key — both are valid 32-byte
     // keys so all browsers throw OperationError rather than a key-import DataError.
-    const wrongKeyUrl = url1.split('#')[0] + '#' + url2.split('#')[1];
+    const wrongKeyUrl = `${url1.split('#')[0]}#${url2.split('#')[1]}`;
 
     await page.goto(wrongKeyUrl);
     await expect(page.getByText('FATAL: DECRYPTION FAILED')).toBeVisible();

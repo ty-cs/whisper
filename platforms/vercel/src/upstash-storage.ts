@@ -52,6 +52,13 @@ end
 return cjson.encode(r)
 `;
 
+// INCR and EXPIRE together, so a counter can never be left without a TTL.
+const COUNT_SCRIPT = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return n
+`;
+
 export class UpstashStorage implements StorageAdapter {
     private redis: Redis;
 
@@ -87,6 +94,15 @@ export class UpstashStorage implements StorageAdapter {
         const key = `secret:${id}`;
         const deleted = await this.redis.del(key);
         return deleted > 0;
+    }
+
+    /** Count a hit against key and return the total in the current window. */
+    async count(key: string, windowSeconds: number): Promise<number> {
+        return this.redis.eval<unknown[], number>(
+            COUNT_SCRIPT,
+            [key],
+            [windowSeconds],
+        );
     }
 
     async consume(id: string): Promise<SecretRecord | null> {
