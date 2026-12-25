@@ -22,7 +22,7 @@ var (
 		Foreground(lipgloss.Color("#CDD6F4"))
 
 	// Gutter symbols for borderless layout
-	GutterBrand = lipgloss.NewStyle().Foreground(BrandColor).Bold(true)
+	GutterBrand   = lipgloss.NewStyle().Foreground(BrandColor).Bold(true)
 	GutterSuccess = lipgloss.NewStyle().Foreground(SuccessColor).Bold(true)
 	GutterError   = lipgloss.NewStyle().Foreground(WarningColor).Bold(true)
 	GutterWarn    = lipgloss.NewStyle().Foreground(WarnColor).Bold(true)

@@ -40,8 +40,9 @@ When a recipient opens the URL, the browser extracts the key from the fragment l
 
 ```bash
 bun install
-vercel dev       # API server on :3000
-bun run dev:web  # web UI on :3001, rewrites /api/* → :3000 (separate terminal)
+bun run build    # bundle @whisper/crypto and @whisper/core
+bun run dev      # API server on :4000, in-memory storage
+API_URL=http://localhost:4000 bun run dev:web  # web UI on :3001 (separate terminal)
 ```
 
 Open [http://localhost:3001](http://localhost:3001). The CLI also points here by default.
@@ -109,7 +110,7 @@ UPSTASH_REDIS_REST_TOKEN=your-token
 - Encryption: AES-256-GCM, 256-bit key, 12-byte random IV
 - Password KDF: PBKDF2-SHA256, 600,000 iterations; the 32-byte URL fragment key (`urlKey`) serves as the salt — never transmitted to the server
 - Key encoding: Base58 (Bitcoin alphabet, no ambiguous characters)
-- Max payload: 1 MB (server); CLI stdin is capped at 512 KB
+- Max payload: 7 MB of ciphertext (server), which fits a file of about 3.9 MB; CLI stdin is capped at 512 KB
 - The server stores only ciphertext and IV — never the key or password salt
 
 If you find a security vulnerability, please disclose it responsibly by opening a private security advisory on GitHub rather than a public issue.

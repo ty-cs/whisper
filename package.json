@@ -14,7 +14,7 @@
         "format": "biome format --write .",
         "format:web": "biome format --write apps/web",
         "test": "vitest run",
-        "typecheck": "bun run --filter @whisper/crypto typecheck && bun run --filter @whisper/core typecheck && bun run --filter web typecheck",
+        "typecheck": "bun run --filter @whisper/crypto typecheck && bun run --filter @whisper/core typecheck && bun run --filter web typecheck && bun run --filter @whisper/vercel typecheck",
         "lint": "biome check .",
         "prepare": "lefthook install",
         "e2e": "playwright test",

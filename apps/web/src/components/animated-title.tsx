@@ -53,11 +53,11 @@ export function AnimatedTitle() {
             ease: 'linear',
             onUpdate: () => {
               if (state.val < 9) {
-                el.innerText =
+                el.textContent =
                   charsList[Math.floor(Math.random() * charsList.length)];
                 el.style.opacity = '0.5';
               } else {
-                el.innerText = finalChar || '';
+                el.textContent = finalChar || '';
                 el.style.opacity = '1';
               }
             },

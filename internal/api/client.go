@@ -136,7 +136,7 @@ func (c *Client) CreateSecret(req *CreateRequest) (*CreateResponse, error) {
 				return nil, fmt.Errorf("invalid request: %s", errResp.Error)
 			}
 		case 413:
-			return nil, fmt.Errorf("payload too large — maximum 1 MB")
+			return nil, fmt.Errorf("payload too large — maximum 7 MB encrypted (about 3.9 MB as a file)")
 		case 429:
 			return nil, fmt.Errorf("rate limited — please wait before creating another secret")
 		default:

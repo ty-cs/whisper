@@ -414,7 +414,7 @@ test.describe('Error states', () => {
 
     // Navigate to secret 1's path but with secret 2's key — both are valid 32-byte
     // keys so all browsers throw OperationError rather than a key-import DataError.
-    const wrongKeyUrl = url1.split('#')[0] + '#' + url2.split('#')[1];
+    const wrongKeyUrl = `${url1.split('#')[0]}#${url2.split('#')[1]}`;
 
     await page.goto(wrongKeyUrl);
     await expect(page.getByText('FATAL: DECRYPTION FAILED')).toBeVisible();
