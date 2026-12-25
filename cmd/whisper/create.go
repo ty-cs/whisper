@@ -15,6 +15,7 @@ import (
 	createUI "github.com/ty-cs/whisper/internal/ui/create"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
@@ -103,7 +104,7 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 	}
 	// Scripts, cron and CI often run without a terminal on stdin, so a
 	// non-terminal stdin only counts as input when no explicit source is given.
-	stdinPiped := !textChanged && !fileChanged && !isTerminal(os.Stdin)
+	stdinPiped := !textChanged && !fileChanged && !isCharDevice(os.Stdin)
 
 	var initialText string
 	var autoSubmit bool
@@ -143,7 +144,7 @@ func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool
 	}
 
 	// Headless path: requested explicitly, or the TUI has nowhere to draw
-	if quiet || jsonOutput || (autoSubmit && !isTerminal(os.Stdout)) {
+	if quiet || jsonOutput || (autoSubmit && !isatty.IsTerminal(os.Stdout.Fd())) {
 		if initialText == "" {
 			return fmt.Errorf("input required in headless mode; use --text, --file, or pipe stdin")
 		}
@@ -349,7 +350,9 @@ func resolveServer(flag string) string {
 	return DefaultBaseURL
 }
 
-func isTerminal(f *os.File) bool {
+// isCharDevice reports whether f is a terminal or another character device.
+// Used for stdin, where /dev/null should count as "no input piped".
+func isCharDevice(f *os.File) bool {
 	fi, err := f.Stat()
 	if err != nil {
 		return true

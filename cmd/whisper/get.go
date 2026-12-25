@@ -12,6 +12,7 @@ import (
 	getUI "github.com/ty-cs/whisper/internal/ui/get"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
@@ -147,7 +148,7 @@ func writeSecret(secret *crypto.WhisperPayload, jsonOutput bool) error {
 		return nil
 	}
 
-	if isTerminal(os.Stdout) {
+	if isatty.IsTerminal(os.Stdout.Fd()) {
 		path, err := getUI.SaveFile(".", secret.Name, secret.Data)
 		if err != nil {
 			return fmt.Errorf("saving file: %w", err)

@@ -110,3 +110,25 @@ func TestCreateTextWithoutTerminal(t *testing.T) {
 		t.Errorf("maxViews = %d, want 3", req.MaxViews)
 	}
 }
+
+// /dev/null is a character device but not a terminal: discarding a file secret
+// must not leave its decrypted contents on disk.
+func TestDiscardedFileIsNotSaved(t *testing.T) {
+	t.Chdir(t.TempDir())
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	original := os.Stdout
+	os.Stdout = devNull
+	defer func() { os.Stdout = original }()
+
+	secret := &crypto.WhisperPayload{Type: "file", Name: "a.txt", Data: []byte("body")}
+	if err := writeSecret(secret, false); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir("."); len(entries) != 0 {
+		t.Errorf("decrypted file was written to disk: %v", entries)
+	}
+}
