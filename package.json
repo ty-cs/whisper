@@ -23,11 +23,11 @@
         "e2e:ui": "playwright test --ui"
     },
     "devDependencies": {
-        "@biomejs/biome": "^2.6.10",
-        "@playwright/test": "^1.65.2",
+        "@biomejs/biome": "^2.6.12",
+        "@playwright/test": "^1.66.1",
         "@types/node": "^25.5.0",
-        "lefthook": "^2.3.2",
-        "tsdown": "^0.23.9",
+        "lefthook": "^2.3.3",
+        "tsdown": "^0.23.13",
         "typescript": "^5.9.3",
         "vitest": "^5.1.2"
     }
