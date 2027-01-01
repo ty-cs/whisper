@@ -31,10 +31,6 @@ export default function RootLayout({
               aria-label="Whisper"
               className="flex h-12 items-center">
               <AnimatedTitle />
-              <span
-                aria-hidden="true"
-                className="cursor ml-1 inline-block h-5 w-2.5 bg-foreground"
-              />
             </Link>
             <Link href="/faq" className="text-action">
               How it works

@@ -6,9 +6,12 @@ import { prefersReducedMotion } from '@/lib/cipher';
 
 export function AnimatedTitle() {
   const containerRef = useRef<HTMLSpanElement>(null);
+  const cursorRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (!containerRef.current || prefersReducedMotion()) return;
+    const cursor = cursorRef.current;
+    if (!containerRef.current || !cursor || prefersReducedMotion()) return;
+    const wordWidth = containerRef.current.offsetWidth;
 
     // Use animejs v4 splitText functionality
     const split = anime.splitText(containerRef.current, {
@@ -25,8 +28,8 @@ export function AnimatedTitle() {
       el.setAttribute('data-orig', el.textContent || '');
     });
 
-    // Randomly pick one of the 4 animations
-    const animationIndex = Math.floor(Math.random() * 4);
+    // Randomly pick one of the 7 animations
+    const animationIndex = Math.floor(Math.random() * 7);
 
     switch (animationIndex) {
       case 0: // Ghostly Reveal
@@ -118,18 +121,82 @@ export function AnimatedTitle() {
           .play();
         break;
       }
+
+      case 4: {
+        // Type: the cursor types the name
+        const state = { typed: 0 };
+        const show = () => {
+          chars.forEach((el, i) => {
+            el.style.display = i < state.typed ? 'inline-block' : 'none';
+          });
+        };
+        show();
+        // Solid while typing, then it blinks again.
+        cursor.style.animation = 'none';
+        anime.animate(state, {
+          typed: chars.length,
+          duration: 800,
+          delay: 200,
+          ease: 'linear',
+          modifier: Math.floor,
+          onUpdate: show,
+          onComplete: () => {
+            show();
+            cursor.removeAttribute('style');
+          },
+        });
+        break;
+      }
+
+      case 5: // Hush: a glow passes through the letters
+        anime.animate(chars, {
+          color: ['#33333a', '#ffffff', '#ededf0'],
+          textShadow: [
+            '0 0 0px rgba(255,255,255,0)',
+            '0 0 8px rgba(255,255,255,0.55)',
+            '0 0 0px rgba(255,255,255,0)',
+          ],
+          duration: 900,
+          delay: anime.stagger(110),
+          ease: 'linear',
+        });
+        break;
+
+      case 6: {
+        // Uncover: a block slides off the name and becomes the cursor
+        const { offsetWidth } = cursor;
+        const gap = Number.parseFloat(getComputedStyle(cursor).marginLeft);
+        cursor.style.animation = 'none';
+        anime.animate(cursor, {
+          left: [-(wordWidth + gap), 0],
+          width: [wordWidth, offsetWidth],
+          duration: 800,
+          delay: 200,
+          ease: 'inOutQuart',
+          onComplete: () => cursor.removeAttribute('style'),
+        });
+        break;
+      }
     }
 
     return () => {
-      anime.remove(chars);
+      anime.remove([...chars, cursor]);
+      cursor.removeAttribute('style');
       // Strict mode runs this effect twice in development.
       split.revert();
     };
   }, []);
 
   return (
-    <span ref={containerRef} className="select-none">
-      whisper
-    </span>
+    <>
+      <span ref={containerRef} className="select-none">
+        whisper
+      </span>
+      <span
+        ref={cursorRef}
+        aria-hidden="true"
+        className="cursor relative ml-1 inline-block h-5 w-2.5 bg-foreground"
+      />
+    </>
   );
 }
