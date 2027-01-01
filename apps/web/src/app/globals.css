@@ -1,166 +1,81 @@
 @import "tailwindcss";
 
-:root {
-  --background: #09090b;
-  --foreground: #e4e4e7;
-  --muted: #27272a;
-  --muted-fg: #71717a;
-  --border: #27272a;
-  --ease-brutal: cubic-bezier(0.86, 0, 0.07, 1);
+@theme {
+  --color-background: #09090b;
+  --color-foreground: #ededf0;
+  --color-dim: #8f8f99;
+  --color-faint: #5b5b65;
+  --color-line: #2e2e33;
+  --color-danger: #fca5a5;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--foreground);
-  --animate-fade-in-up: fade-in-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
-
-  @keyframes fade-in-up {
-    0% {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
+  --font-mono:
+    var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-mono);
-  overflow-x: hidden;
+  /* Secrets have to be shown character by character. */
+  font-variant-ligatures: none;
+  color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 ::selection {
-  background-color: var(--foreground);
-  color: #050505;
+  background-color: var(--color-foreground);
+  color: var(--color-background);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 2px;
+  }
 }
 
 @keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
   50% {
     opacity: 0;
   }
 }
 
-.animate-blink {
-  animation: blink 0.8s ease-in-out infinite;
+.cursor {
+  animation: blink 1.1s steps(1) infinite;
 }
 
-.delay-100 {
-  animation-delay: 100ms;
-}
-
-.delay-200 {
-  animation-delay: 200ms;
-}
-
-.delay-300 {
-  animation-delay: 300ms;
-}
-
-.delay-400 {
-  animation-delay: 400ms;
-}
-
-.delay-500 {
-  animation-delay: 500ms;
-}
-
-@layer utilities {
-  .term-card {
-    @apply border border-(--border) p-4 sm:p-8 bg-transparent relative rounded-none;
-  }
-
-  .term-card::after {
-    content: "";
-    @apply absolute top-0 left-0 w-full h-0.5 bg-(--foreground) opacity-50;
-  }
-
-  /* term-btn is outline by default, filled on hover */
-  .term-btn {
-    @apply flex items-center justify-center gap-2 bg-transparent text-(--foreground) border border-(--border) font-bold px-4 py-2 hover:bg-(--foreground) hover:text-[#050505] transition-all duration-100 ease-in-out uppercase font-mono tracking-widest active:scale-[0.99] rounded-none disabled:opacity-30;
-  }
-
-  .term-btn-primary {
-    @apply flex items-center justify-center gap-2 bg-(--foreground) text-[#050505] border border-(--border) font-bold px-4 py-2 hover:bg-transparent hover:text-(--foreground) transition-all duration-100 ease-in-out uppercase font-mono tracking-widest rounded-none disabled:opacity-30;
-  }
-
-  .term-btn-primary:not(:hover) {
-    text-shadow: none;
-  }
-
-  .term-input {
-    @apply bg-transparent text-(--foreground) border border-transparent border-b-(--border) px-2 py-2 w-full outline-none focus:border-(--foreground) focus:bg-(--muted)/40 hover:bg-(--muted)/20 transition-all duration-100 ease-in-out font-mono appearance-none;
-  }
-
-  .term-input::placeholder {
-    color: var(--muted-fg);
-    opacity: 0.5;
+@media (prefers-reduced-motion: reduce) {
+  .cursor {
+    animation: none;
   }
 }
 
-/* View Transitions */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.4s;
-  animation-timing-function: var(--ease-brutal);
-}
-
-::view-transition-old(root) {
-  animation-name: slide-out;
-}
-
-::view-transition-new(root) {
-  animation-name: slide-in;
-}
-
-@keyframes slide-out {
-  from {
-    opacity: 1;
-    transform: scale(1) translate(0, 0) rotate(0deg);
+@layer components {
+  .page {
+    @apply mx-auto flex w-full max-w-[680px] flex-1 flex-col px-5 pt-6 pb-5 sm:pt-14 sm:pb-10;
   }
 
-  to {
-    opacity: 0;
-    transform: scale(0.9) translate(-50px, -50px) rotate(-2deg);
-  }
-}
-
-@keyframes slide-in {
-  from {
-    opacity: 0;
-    transform: scale(1.1) translate(50px, 50px) rotate(2deg);
+  .page-title {
+    @apply text-2xl leading-8;
   }
 
-  to {
-    opacity: 1;
-    transform: scale(1) translate(0, 0) rotate(0deg);
-  }
-}
-
-.animate-pop-in {
-  animation: pop-in 0.4s var(--ease-brutal) forwards;
-}
-
-@keyframes pop-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.8) translateY(20px);
+  /* The one solid action on a screen */
+  .btn {
+    @apply flex min-h-14 cursor-pointer items-center justify-center px-6 text-center bg-foreground text-background hover:bg-white disabled:cursor-not-allowed disabled:opacity-40;
   }
 
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+  .btn-quiet {
+    @apply flex min-h-14 cursor-pointer items-center justify-center px-6 text-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .text-action {
+    @apply flex min-h-12 cursor-pointer items-center whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .field {
+    @apply h-12 min-w-0 flex-1 bg-transparent placeholder:text-dim;
   }
 }

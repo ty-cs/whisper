@@ -2,12 +2,13 @@
 
 import * as anime from 'animejs';
 import { useEffect, useRef } from 'react';
+import { prefersReducedMotion } from '@/lib/cipher';
 
 export function AnimatedTitle() {
-  const containerRef = useRef<HTMLHeadingElement>(null);
+  const containerRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || prefersReducedMotion()) return;
 
     // Use animejs v4 splitText functionality
     const split = anime.splitText(containerRef.current, {
@@ -121,14 +122,14 @@ export function AnimatedTitle() {
 
     return () => {
       anime.remove(chars);
+      // Strict mode runs this effect twice in development.
+      split.revert();
     };
   }, []);
 
   return (
-    <h1
-      ref={containerRef}
-      className="text-xl sm:text-2xl font-bold tracking-widest uppercase select-none">
+    <span ref={containerRef} className="select-none">
       whisper
-    </h1>
+    </span>
   );
 }

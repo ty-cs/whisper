@@ -9,453 +9,367 @@ import {
   type WhisperPayload,
 } from '@whisper/crypto';
 import { QRCodeSVG } from 'qrcode.react';
-import type React from 'react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { createSecret } from '@/lib/api';
+import { EncryptingText } from '@/components/cipher-text';
+import { CopyButton } from '@/components/copy-button';
+import { createSecret, deleteSecret } from '@/lib/api';
+import { prefersReducedMotion } from '@/lib/cipher';
 
 // Files are base64-encoded twice (envelope, then ciphertext), which adds 78%.
 // 2.4 MB is the most that fits Vercel's default 4.5 MB request body limit.
 const MAX_FILE_MB = 2.4;
+const MAX_TEXT_KB = 700;
+// Long enough to see the text turn into cipher.
+const MIN_ENCRYPTING_MS = 700;
+
+// 0 means no limit.
+const VIEWS = [
+  { value: 1, label: 'once', name: 'Once', flag: ' --burn' },
+  { value: 5, label: '5x', name: '5 times', flag: ' --max-views 5' },
+  { value: 10, label: '10x', name: '10 times', flag: ' --max-views 10' },
+  { value: 0, label: 'no limit', name: 'No limit', flag: '' },
+];
+
+const LIFETIMES = [
+  { value: '5m', label: '5m', name: '5 minutes' },
+  { value: '1h', label: '1h', name: '1 hour' },
+  { value: '24h', label: '24h', name: '24 hours' },
+  { value: '7d', label: '7d', name: '7 days' },
+  { value: '30d', label: '30d', name: '30 days' },
+];
+
+interface Created {
+  id: string;
+  /** The link up to the key, and the key with its leading #. */
+  address: string;
+  key: string;
+}
+
+function Choices<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  options: { value: T; label: string; name: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="flex items-center" disabled={disabled}>
+      <legend className="float-left w-26 shrink-0 text-dim">{label}</legend>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-label={option.name}
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className="group h-12 cursor-pointer pr-5 text-dim hover:text-foreground aria-pressed:text-foreground">
+          <span className="border-b border-transparent py-[3px] group-aria-pressed:border-foreground">
+            {option.label}
+          </span>
+        </button>
+      ))}
+    </fieldset>
+  );
+}
 
 export default function Home() {
-  const [mode, setMode] = useState<'text' | 'file'>('text');
   const [text, setText] = useState('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [maxViews, setMaxViews] = useState(1);
   const [expiresIn, setExpiresIn] = useState('24h');
-  const [maxViews, setMaxViews] = useState<number>(0);
-  const [burnAfterReading, setBurnAfterReading] = useState(false);
   const [password, setPassword] = useState('');
-  const [resultUrl, setResultUrl] = useState('');
+  const [inputError, setInputError] = useState('');
+  const [created, setCreated] = useState<Created | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const createSecretMutation = useMutation({
-    mutationFn: async () => {
+  const views = VIEWS.find((v) => v.value === maxViews) ?? VIEWS[0];
+  const lifetime = LIFETIMES.find((l) => l.value === expiresIn) ?? LIFETIMES[2];
+
+  const createMutation = useMutation({
+    mutationFn: async (): Promise<Created> => {
+      const minWait = new Promise((resolve) =>
+        setTimeout(
+          resolve,
+          file || prefersReducedMotion() ? 0 : MIN_ENCRYPTING_MS,
+        ),
+      );
+
       const urlKey = generateKey();
-      let encryptionKey = urlKey;
+      const encryptionKey = password
+        ? await deriveKeyFromPassword(password, urlKey)
+        : urlKey;
 
-      if (password) {
-        encryptionKey = await deriveKeyFromPassword(password, urlKey);
-      }
+      const payload: WhisperPayload = file
+        ? {
+            type: 'file',
+            name: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            data: new Uint8Array(await file.arrayBuffer()),
+          }
+        : { type: 'text', text };
 
-      let whisperPayload: WhisperPayload;
-      if (mode === 'file' && selectedFile) {
-        const arrayBuffer = await selectedFile.arrayBuffer();
-        whisperPayload = {
-          type: 'file',
-          name: selectedFile.name,
-          mimeType: selectedFile.type || 'application/octet-stream',
-          data: new Uint8Array(arrayBuffer),
-        };
-      } else {
-        whisperPayload = { type: 'text', text };
-      }
-
-      const encrypted = await encryptPayload(whisperPayload, encryptionKey);
-
-      const data = await createSecret({
-        ciphertext: encrypted.ciphertext,
-        iv: encrypted.iv,
+      const { ciphertext, iv } = await encryptPayload(payload, encryptionKey);
+      const { id } = await createSecret({
+        ciphertext,
+        iv,
         expiresIn,
-        burnAfterReading,
+        burnAfterReading: maxViews === 1,
         maxViews,
         hasPassword: !!password,
       });
+      await minWait;
 
-      return { id: data.id, urlKey };
+      return {
+        id,
+        address: `${window.location.origin}/s/${id}`,
+        key: `#${uint8ToBase58(urlKey)}`,
+      };
     },
-    onSuccess: (data) => {
-      const keyStr = uint8ToBase58(data.urlKey);
-      setResultUrl(`${window.location.origin}/s/${data.id}#${keyStr}`);
-    },
+    onSuccess: setCreated,
   });
 
-  const isPending = createSecretMutation.isPending;
-
-  const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    if (mode === 'text') {
-      if (!text.trim()) return;
-      const byteSize = new Blob([text]).size;
-      if (byteSize > 700 * 1024) {
-        toast.error('Payload too large. Maximum input size is 700 KB.');
-        return;
-      }
-    } else {
-      if (!selectedFile) return;
-      if (selectedFile.size > MAX_FILE_MB * 1024 * 1024) {
-        toast.error(`FILE_TOO_LARGE. Maximum size is ${MAX_FILE_MB} MB.`);
-        return;
-      }
-    }
-
-    createSecretMutation.mutate();
+  const startOver = () => {
+    setCreated(null);
+    setText('');
+    setFile(null);
+    setPassword('');
+    createMutation.reset();
   };
 
-  const handleFileDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) setSelectedFile(file);
-  };
+  const deleteMutation = useMutation({
+    mutationFn: deleteSecret,
+    onSuccess: () => {
+      toast('Secret deleted');
+      startOver();
+    },
+    onError: () => toast("Couldn't delete it. It may already be gone."),
+  });
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) setSelectedFile(file);
-  };
+  if (created) {
+    const url = created.address + created.key;
+    const deletion = maxViews
+      ? `Deleted after ${maxViews} ${maxViews === 1 ? 'view' : 'views'}, or in ${lifetime.name}.`
+      : `Deleted in ${lifetime.name}.`;
 
-  if (resultUrl) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in w-full max-w-2xl mx-auto">
-        <div className="w-full flex flex-col px-4 gap-8">
-          <div className="space-y-2">
-            <p className="text-[var(--foreground)] font-bold text-lg uppercase tracking-widest">
-              [ OK ] ENCRYPTION SUCCESSFUL
+      <main className="page gap-8">
+        <h1 className="page-title">Your link is ready</h1>
+        <p data-testid="share-url" className="wrap-anywhere">
+          <span className="text-dim">{created.address}</span>
+          {created.key}
+        </p>
+        <p className="text-dim">
+          The bright part is the key. It never reaches the server.
+        </p>
+        <div className="flex gap-2">
+          <CopyButton text={url} label="Copy link" />
+          {typeof navigator.share === 'function' && (
+            <button
+              type="button"
+              className="btn-quiet flex-1"
+              // Rejects when the person closes the share sheet.
+              onClick={() => navigator.share({ url }).catch(() => {})}>
+              Share
+            </button>
+          )}
+        </div>
+        <div className="self-start bg-[#fafafa] p-3">
+          <QRCodeSVG
+            value={url}
+            title="QR code for the link"
+            level="M"
+            bgColor="#fafafa"
+            fgColor="#09090b"
+            className="size-33 sm:size-49"
+          />
+        </div>
+        <div>
+          <p className="text-dim">{deletion}</p>
+          {password && (
+            <p className="mt-3 text-dim">
+              Send the password in a different message.
             </p>
-            <p className="text-[var(--muted-fg)] text-sm">
-              Share the link or scan the QR code. Keep it safe.
-            </p>
-          </div>
-
-          <div className="w-full border border-[var(--border)] animate-fade-in-up delay-200">
-            <div className="flex flex-col sm:flex-row">
-              {/* QR Code */}
-              <div className="flex items-center justify-center p-6 sm:p-8 sm:border-r border-b sm:border-b-0 border-[var(--border)] bg-[var(--muted)]/20">
-                <div className="p-2.5 bg-[#fafafa]">
-                  <QRCodeSVG
-                    value={resultUrl}
-                    size={140}
-                    level="M"
-                    bgColor="#fafafa"
-                    fgColor="#09090b"
-                  />
-                </div>
-              </div>
-
-              {/* URL + Actions */}
-              <div className="flex-1 flex flex-col">
-                <div className="flex-1 p-4 sm:p-6">
-                  <p className="text-[10px] font-bold tracking-widest text-[var(--muted-fg)] uppercase mb-3">
-                    [ SHARE LINK ]
-                  </p>
-                  <div
-                    data-testid="share-url"
-                    className="text-sm text-[var(--foreground)] break-all leading-relaxed selection:bg-[var(--foreground)] selection:text-[#050505] font-mono max-h-32 overflow-y-auto scrollbar-thin scrollbar-thumb-[var(--muted)] scrollbar-track-transparent">
-                    {resultUrl}
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row border-t border-[var(--border)]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(resultUrl);
-                      toast.success('COPIED_TO_CLIPBOARD');
-                    }}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold tracking-widest uppercase text-[var(--foreground)] hover:bg-[var(--foreground)] hover:text-[#050505] transition-all duration-100 border-b sm:border-b-0 sm:border-r border-[var(--border)] group/copy">
-                    <span className="group-hover/copy:scale-110 transition-transform">
-                      &gt;
-                    </span>
-                    COPY_LINK
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResultUrl('');
-                      setText('');
-                      setSelectedFile(null);
-                      setMode('text');
-                      setPassword('');
-                    }}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold tracking-widest uppercase text-[var(--muted-fg)] hover:bg-[var(--foreground)] hover:text-[#050505] transition-all duration-100 group/new">
-                    <span className="group-hover/new:scale-110 transition-transform">
-                      +
-                    </span>
-                    NEW_SECRET
-                  </button>
-                </div>
-              </div>
-            </div>
+          )}
+          <div className="mt-3 flex gap-8">
+            <button type="button" className="text-action" onClick={startOver}>
+              New secret
+            </button>
+            <button
+              type="button"
+              className="text-action text-danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate(created.id)}>
+              Delete
+            </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
+
+  const isPending = createMutation.isPending;
+  const canSubmit = !isPending && (file !== null || text.trim() !== '');
+
+  const chooseFile = (chosen: File | undefined) => {
+    if (!chosen) return;
+    if (chosen.size > MAX_FILE_MB * 1024 * 1024) {
+      setInputError(`That file is too big. The limit is ${MAX_FILE_MB} MB.`);
+      return;
+    }
+    setInputError('');
+    setFile(chosen);
+  };
+
+  const submit = () => {
+    if (!canSubmit) return;
+    if (!file && new Blob([text]).size > MAX_TEXT_KB * 1024) {
+      setInputError(`That text is too long. The limit is ${MAX_TEXT_KB} KB.`);
+      return;
+    }
+    setInputError('');
+    createMutation.mutate();
+  };
+
+  const error =
+    inputError ||
+    (createMutation.isError &&
+      `Couldn't create the link. ${createMutation.error.message}`);
+
   return (
-    <div className="flex-1 flex flex-col animate-fade-in w-full font-mono">
-      <form onSubmit={handleSubmit} className="flex-1 flex flex-col space-y-8">
-        <div className="border-b border-[var(--muted)] pb-4 mb-8">
-          <h2 className="text-[var(--foreground)] text-lg uppercase tracking-widest block font-bold">
-            &gt; ./initiate_whisper.sh
-          </h2>
-          <p className="text-[var(--muted-fg)] text-xs mt-2 uppercase">
-            Please enter payload below. Use standard input format.
-          </p>
-        </div>
+    <main className="page">
+      <form
+        className="flex flex-1 flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
+        }}>
+        <h1 className="page-title">Share a secret that deletes itself</h1>
 
-        {/* Mode toggle */}
-        <div className="flex border border-[var(--muted)] animate-fade-in-up delay-200">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('text');
-              setSelectedFile(null);
-            }}
-            disabled={isPending}
-            className={`flex-1 py-2.5 text-[10px] font-bold tracking-widest uppercase transition-all duration-100 ${
-              mode === 'text'
-                ? 'bg-[var(--foreground)] text-[#050505]'
-                : 'text-[var(--muted-fg)] hover:text-[var(--foreground)]'
-            }`}>
-            [ TEXT ]
-          </button>
-          <div className="w-px bg-[var(--muted)]" />
-          <button
-            type="button"
-            onClick={() => {
-              setMode('file');
-              setText('');
-            }}
-            disabled={isPending}
-            className={`flex-1 py-2.5 text-[10px] font-bold tracking-widest uppercase transition-all duration-100 ${
-              mode === 'file'
-                ? 'bg-[var(--foreground)] text-[#050505]'
-                : 'text-[var(--muted-fg)] hover:text-[var(--foreground)]'
-            }`}>
-            [ FILE ]
-          </button>
-        </div>
-
-        {mode === 'text' ? (
-          <div className="space-y-4 flex-1 flex flex-col animate-fade-in-up delay-300">
-            <label
-              htmlFor="text"
-              className="block text-xs font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-              [ INPUT STREAM ]
-            </label>
-            <textarea
-              id="text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              className="term-input flex-1 min-h-[300px] border border-[var(--muted)] hover:border-[var(--foreground)] focus:border-[var(--foreground)] p-8 resize-none leading-relaxed text-sm sm:text-base focus:bg-[var(--muted)]/10 appearance-none outline-none"
-              placeholder="Type secret payload here..."
-              disabled={isPending}
-            />
-          </div>
-        ) : (
-          <div className="space-y-4 flex-1 flex flex-col animate-fade-in-up delay-300">
-            <label
-              htmlFor="file-input"
-              className="block text-xs font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-              [ PAYLOAD ]
-            </label>
-            <input
-              id="file-input"
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={handleFileChange}
-              disabled={isPending}
-            />
-            {selectedFile ? (
-              <div className="border border-[var(--border)] flex items-center gap-4 px-5 py-4">
-                <span className="text-2xl opacity-50">📄</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-[var(--foreground)] truncate">
-                    {selectedFile.name}
-                  </p>
-                  <p className="text-[10px] text-[var(--muted-fg)] uppercase tracking-wide mt-0.5">
-                    {(selectedFile.size / 1024).toFixed(1)} KB ·{' '}
-                    {selectedFile.type || 'application/octet-stream'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedFile(null)}
-                  disabled={isPending}
-                  className="text-[10px] font-bold tracking-widest uppercase text-red-500 border border-red-500 px-2.5 py-1 hover:bg-red-500 hover:text-[#050505] transition-colors">
-                  CLEAR
-                </button>
-              </div>
+        <section
+          aria-label="Secret"
+          className={`mt-10 flex min-h-50 flex-1 flex-col sm:min-h-60 sm:flex-none ${isDragging ? 'outline outline-dashed outline-offset-8 outline-dim' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (!isPending) chooseFile(e.dataTransfer.files[0]);
+          }}>
+          <div className="flex flex-1">
+            <span aria-hidden="true" className="w-6 shrink-0">
+              &gt;
+            </span>
+            {file ? (
+              <p className="min-w-0 flex-1 wrap-anywhere">
+                {file.name}{' '}
+                <span className="whitespace-nowrap text-dim">
+                  {(file.size / 1024).toFixed(1)} KB
+                </span>
+              </p>
+            ) : isPending ? (
+              <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">
+                <EncryptingText text={text} />
+              </p>
             ) : (
-              <section
-                aria-label="File drop zone"
-                onDrop={handleFileDrop}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
+              <textarea
+                id="text"
+                aria-label="Your secret"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setInputError('');
                 }}
-                onDragLeave={() => setIsDragging(false)}
-                onDragEnd={() => setIsDragging(false)}
-                className={`flex-1 min-h-[300px] border border-dashed flex flex-col items-center justify-center gap-4 transition-colors ${
-                  isDragging
-                    ? 'border-[var(--foreground)] bg-[var(--muted)]/10'
-                    : 'border-[var(--border)]'
-                }`}>
-                <span className="text-3xl opacity-30">⬆</span>
-                <div className="text-center">
-                  <p className="text-[11px] font-bold tracking-widest uppercase text-[var(--foreground)]">
-                    Drop file here
-                  </p>
-                  <p className="text-[10px] text-[var(--muted-fg)] uppercase tracking-wide mt-1">
-                    Images, PDFs, archives · Max {MAX_FILE_MB} MB
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-[10px] font-bold tracking-widest uppercase text-[var(--muted-fg)] border border-[var(--muted)] px-4 py-2 hover:border-[var(--foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer">
-                  &gt; BROWSE_FILES
-                </button>
-              </section>
+                placeholder="Type or paste your secret"
+                className="min-w-0 flex-1 resize-none p-0 outline-none placeholder:text-dim"
+              />
             )}
           </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-[var(--muted)] pt-8 animate-fade-in-up delay-400">
-          {/* Expiry */}
-          <div className="space-y-3">
-            <label
-              htmlFor="expiresIn"
-              className="block text-xs font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-              [ LIFESPAN ]
-            </label>
-            <div className="relative group/select">
-              <select
-                id="expiresIn"
-                value={expiresIn}
-                onChange={(e) => setExpiresIn(e.target.value)}
-                className="term-input w-full cursor-pointer border border-[var(--muted)] hover:border-[var(--foreground)] focus:border-[var(--foreground)] px-3 h-12 !rounded-none outline-none appearance-none bg-transparent relative z-10"
-                disabled={isPending}>
-                <option value="5m">5 MINUTES</option>
-                <option value="1h">1 HOUR</option>
-                <option value="24h">24 HOURS</option>
-                <option value="7d">7 DAYS</option>
-                <option value="30d">30 DAYS</option>
-              </select>
-              <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none z-0">
-                <div className="w-3 h-3 border-b-2 border-r-2 border-[var(--muted-fg)] group-hover/select:border-[var(--foreground)] rotate-45 transition-colors origin-center translate-y-[-2px]"></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Max Views */}
-          <div className="space-y-3">
-            <label
-              htmlFor="maxViews"
-              className="block text-xs font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-              [ MAX VIEWS ]
-            </label>
-            <input
-              id="maxViews"
-              type="number"
-              min="0"
-              max="10000"
-              value={maxViews}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10) || 0;
-                setMaxViews(Math.min(val, 10000));
-              }}
-              className="term-input border border-[var(--muted)] hover:border-[var(--foreground)] focus:border-[var(--foreground)] px-3 h-12 !rounded-none appearance-none outline-none disabled:opacity-40 disabled:cursor-not-allowed"
-              placeholder="0 (UNLIMITED)"
-              disabled={isPending || burnAfterReading}
-            />
-            <p className="text-[10px] text-[var(--muted-fg)] uppercase tracking-wide opacity-70">
-              {maxViews === 0
-                ? 'Set to 0 for unlimited views until expiry.'
-                : `Secret will be deleted after ${maxViews} ${maxViews === 1 ? 'view' : 'views'}.`}
-            </p>
-          </div>
-
-          {/* Burn After Reading */}
+          <input
+            id="file-input"
+            ref={fileInputRef}
+            type="file"
+            aria-label="File"
+            className="hidden"
+            onChange={(e) => {
+              chooseFile(e.target.files?.[0]);
+              // Lets the same file be chosen again after it's removed.
+              e.target.value = '';
+            }}
+          />
           <button
             type="button"
-            className="w-full text-left col-span-1 md:col-span-2 flex items-center justify-between p-4 border border-[var(--muted)] hover:border-[var(--foreground)] cursor-pointer transition-colors bg-[var(--background)] group rounded-none"
-            onClick={() => {
-              const next = !burnAfterReading;
-              setBurnAfterReading(next);
-              setMaxViews(next ? 1 : 0);
-            }}>
-            <div>
-              <span className="block text-sm font-bold tracking-widest uppercase cursor-pointer text-[var(--foreground)] group-hover:text-[#050505] group-hover:bg-[var(--foreground)] inline-block select-none">
-                BURN_AFTER_READING
-              </span>
-              <p className="text-xs text-[var(--muted-fg)] mt-1 uppercase tracking-wide">
-                Purge immediately after first access.
-              </p>
-            </div>
-            <div
-              className={`whitespace-nowrap shrink-0 text-xs font-bold tracking-widest border px-2 py-1 transition-colors ${
-                burnAfterReading
-                  ? 'bg-[var(--foreground)] text-[#050505] border-[var(--foreground)]'
-                  : 'text-[var(--muted-fg)] border-[var(--muted)] group-hover:border-[var(--foreground)] group-hover:text-[var(--foreground)]'
-              }`}>
-              {burnAfterReading ? 'ENABLED' : 'DISABLED'}
-            </div>
+            className="text-action self-start"
+            disabled={isPending}
+            onClick={() =>
+              file ? setFile(null) : fileInputRef.current?.click()
+            }>
+            {file ? 'Remove file' : 'Attach a file'}
           </button>
+        </section>
 
-          {/* Password */}
-          <div className="col-span-1 md:col-span-2 space-y-3 pt-4 border-t border-[var(--muted)]/50">
-            <label
-              htmlFor="password"
-              className="flex items-center gap-2 text-xs font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-              [ SECOND_FACTOR_AUTH ]{' '}
-              <span className="text-[10px] text-[var(--muted-fg)] opacity-70">
-                -- OPTIONAL
-              </span>
+        <div className="py-4 sm:py-6">
+          <Choices
+            label="Opens"
+            options={VIEWS}
+            value={maxViews}
+            onChange={setMaxViews}
+            disabled={isPending}
+          />
+          <Choices
+            label="Expires"
+            options={LIFETIMES}
+            value={expiresIn}
+            onChange={setExpiresIn}
+            disabled={isPending}
+          />
+          <div className="flex items-center">
+            <label htmlFor="password" className="w-26 shrink-0 text-dim">
+              Password
             </label>
             <input
               id="password"
               type="password"
-              autoComplete={'off'}
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="term-input border border-[var(--muted)] hover:border-[var(--foreground)] focus:border-[var(--foreground)] px-3 h-12 !rounded-none appearance-none outline-none"
-              placeholder="Blank = No Password"
+              placeholder="none"
               disabled={isPending}
+              className="field"
             />
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={
-            isPending || (mode === 'text' ? !text.trim() : !selectedFile)
-          }
-          className={`w-full mt-8 py-4 px-6 border font-bold uppercase tracking-[0.2em] font-mono transition-all duration-100 ease-in-out rounded-none flex items-center justify-center gap-4 relative overflow-hidden group
-            ${
-              isPending
-                ? 'bg-(--foreground) text-[#050505] border-(--foreground) opacity-75 cursor-wait'
-                : 'bg-(--foreground) text-[#050505] border-(--foreground) hover:bg-transparent hover:text-(--foreground) active:scale-[0.99]'
-            }
-            ${!isPending && (mode === 'text' ? !text.trim() : !selectedFile) ? 'opacity-30 cursor-not-allowed border-(--border)' : ''}
-          `}>
-          {isPending ? (
-            <div className="flex items-center gap-3">
-              <span className="w-4 h-4 border-2 border-[#050505] border-t-transparent rounded-full animate-spin"></span>
-              <span className="tracking-[0.3em] font-black">ENCRYPTING...</span>
-            </div>
-          ) : (
-            <>
-              <span className="text-inherit opacity-70 group-hover:translate-x-1 transition-transform duration-100">
-                &gt;&gt;
-              </span>
-              <span>ENCRYPT</span>
-              <span className="absolute inset-0 bg-white/5 translate-y-full group-hover:translate-y-0 transition-transform duration-300"></span>
-            </>
-          )}
+        {error && (
+          <p role="alert" className="mb-4 text-danger">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="btn" disabled={!canSubmit}>
+          {isPending ? 'Encrypting' : 'Encrypt and get link'}
         </button>
 
-        {createSecretMutation.isError && (
-          <div className="p-3 border border-red-500 text-red-500 text-sm font-medium animate-fade-in uppercase tracking-widest rounded-none mt-4">
-            FATAL:{' '}
-            {createSecretMutation.error?.message ||
-              'Failed to encrypt payload.'}
-          </div>
-        )}
+        <p className="mt-8 hidden text-dim sm:block">
+          <span className="sr-only">The same in your terminal: </span>
+          <code>
+            $ whisper create{views.flag} --expires {expiresIn}
+            {password && ' --password ***'}
+          </code>
+        </p>
       </form>
-    </div>
+    </main>
   );
 }
