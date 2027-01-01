@@ -243,6 +243,29 @@ test.describe('Password-protected secret lifecycle', () => {
     await openButton(page).click();
     await expect(page.getByTestId('secret-text')).toHaveText(text);
   });
+
+  test('reconnecting after a wrong password still allows another try', async ({
+    page,
+    context,
+  }) => {
+    const shareUrl = await createSecretAndGetUrl(page, {
+      text: 'still here',
+      password: 'hunter2',
+    });
+    await page.goto(shareUrl);
+    await page.locator('#password').fill('wrong');
+    await openButton(page).click();
+    await expect(page.getByText(/Wrong password/)).toBeVisible();
+
+    // The server copy is gone by now, so asking it again must not matter.
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await page.waitForTimeout(1000);
+
+    await page.locator('#password').fill('hunter2');
+    await openButton(page).click();
+    await expect(page.getByTestId('secret-text')).toHaveText('still here');
+  });
 });
 
 // ─── View limits ──────────────────────────────────────────────────────────────

@@ -279,8 +279,10 @@ export default function ViewSecretPage({
     );
   }
 
-  const fetchFailed = meta.isError && !isGone(meta.error);
-  if (fetchFailed) {
+  // Once the ciphertext is here, it can be unlocked whatever the server says.
+  // Reconnecting asks the server again, for example.
+  const metaError = fetched ? null : meta.error;
+  if (metaError && !isGone(metaError)) {
     return (
       <Notice
         title="Couldn't reach Whisper"
@@ -294,11 +296,11 @@ export default function ViewSecretPage({
     );
   }
 
-  // The secret can expire, or be opened by someone else, while we ask. Once it's
-  // fetched, it can be unlocked here whatever happens to the original.
+  // The secret can expire, or be opened by someone else, while we ask.
   const timeLeft = meta.data && describeTimeLeft(meta.data.expiresAt);
   if (
-    meta.isError ||
+    !meta.data ||
+    metaError ||
     isGone(openMutation.error) ||
     (!timeLeft && !fetched && !openMutation.isPending)
   ) {
