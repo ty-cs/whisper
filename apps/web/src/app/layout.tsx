@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import Link from 'next/link';
 import { Toaster } from 'sonner';
@@ -9,6 +10,15 @@ import { Providers } from '@/components/providers';
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-jetbrains-mono',
+});
+
+// Google's subsets of JetBrains Mono leave out line-drawing characters, so the
+// diagrams would take them from a font with other widths and fall out of line.
+const monoSymbols = localFont({
+  src: './fonts/jetbrains-mono-symbols.woff2',
+  variable: '--font-mono-symbols',
+  adjustFontFallback: false,
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -22,7 +32,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={jetbrainsMono.variable}>
+    <html
+      lang="en"
+      className={`${jetbrainsMono.variable} ${monoSymbols.variable}`}>
       <body className="flex min-h-dvh flex-col">
         <Providers>
           <header className="flex items-center justify-between overflow-x-clip px-5 py-2 sm:px-10">

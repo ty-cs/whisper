@@ -11,7 +11,8 @@
 
 @theme inline {
   --font-mono:
-    var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace;
+    var(--font-mono-symbols), var(--font-jetbrains-mono), ui-monospace, Menlo,
+    Consolas, monospace;
 }
 
 body {
@@ -56,6 +57,11 @@ body {
 @layer components {
   .page {
     @apply mx-auto flex w-full max-w-[680px] flex-1 flex-col px-5 pt-6 pb-5 sm:pt-14 sm:pb-10;
+  }
+
+  /* The line height matches the height of a │, so that lines join up */
+  .diagram {
+    @apply overflow-x-auto text-xs leading-[1.32] text-dim;
   }
 
   .page-title {

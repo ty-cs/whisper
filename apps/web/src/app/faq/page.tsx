@@ -32,40 +32,41 @@ const faqs = [
           Encryption happens entirely in your browser before anything leaves
           your device.
         </p>
-        <pre className="text-xs leading-relaxed text-dim overflow-x-auto">
-          {`  YOU (BROWSER)                    SERVER
-  ─────────────                    ──────
-  plaintext
-      │
-      ▼
-  AES-256-GCM encrypt ──ciphertext──▶ store(id, ciphertext)
-  + random key (32B)
-      │
-      ▼
-  share URL:
-  https://host/s/<id>#<key>
-                  │      │
-                  │      └── fragment: NEVER sent to server
-                  └───────── path: server only sees the ID`}
+        <pre className="diagram">
+          {`YOU (BROWSER)                        SERVER
+─────────────                        ──────
+plaintext
+    │
+    ▼
+AES-256-GCM encrypt ── ciphertext ─▶ store(id, ciphertext)
++ random key (32B)
+    │
+    ▼
+share URL:
+https://host/s/<id>#<key>
+                │     │
+                │     └── fragment: NEVER sent to server
+                └──────── path: server only sees the ID`}
         </pre>
         <p className="mt-4 mb-3">When the recipient opens the URL:</p>
-        <pre className="text-xs leading-relaxed text-dim overflow-x-auto">
-          {`  RECIPIENT (BROWSER)              SERVER
-  ───────────────────              ──────
-  visit URL with #fragment
-      │
-  choose "Open it"
-      │
-      ├─── GET /api/secrets/<id> ──▶ return ciphertext
-      │
-      ▼
-  AES-256-GCM decrypt
-  (key from #fragment,
-   never left browser)
-      │
-      ▼
-  plaintext shown
-  (optionally burned on server)`}
+        <pre className="diagram">
+          {`RECIPIENT (BROWSER)                  SERVER
+───────────────────                  ──────
+visit URL with #fragment
+    │
+    ▼
+choose "Open it"
+    │
+    ├─── GET /api/secrets/<id> ────▶ return ciphertext
+    │
+    ▼
+AES-256-GCM decrypt
+(key from #fragment,
+ never left browser)
+    │
+    ▼
+plaintext shown
+(optionally burned on server)`}
         </pre>
       </>
     ),
@@ -132,14 +133,12 @@ const faqs = [
     content: (
       <>
         <p className="mb-4">The shareable URL has a precise structure:</p>
-        <pre className="text-xs leading-relaxed text-dim overflow-x-auto">
-          {`  https://whisper.example.com/s/AbCdEfGh#3mK9xQvZpL...
-  ─────────────────────────── ─────────── ────────────
-        domain                   path        fragment
-     (reaches server)          secret ID    base58
-                                (server     AES key
-                                 stores    (browser
-                              ciphertext)    only)`}
+        <pre className="diagram">
+          {`https://whisper.example.com/s/AbCdEfGh#3mK9xQvZpL...
+└─────────────────────────┘└─────────┘└────────────┘
+domain                     path       fragment
+(reaches server)           secret ID  base58 AES key
+                                      (browser only)`}
         </pre>
         <p className="mt-4 text-dim">
           The <span className="text-foreground">#fragment</span> (hash) portion

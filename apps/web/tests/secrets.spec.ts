@@ -407,3 +407,24 @@ test.describe('Error states', () => {
     await expect(heading(page, "Couldn't decrypt this secret")).toBeVisible();
   });
 });
+
+test('diagram characters all have the same width', async ({ page }) => {
+  await page.goto('/faq');
+  await expect(page.locator('.diagram')).toHaveCount(3);
+  const widths = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const seen = new Set<string>();
+    for (const diagram of document.querySelectorAll('.diagram')) {
+      const text = diagram.firstChild as Text;
+      for (let i = 0; i < text.length; i++) {
+        if (text.data[i] === '\n') continue;
+        const range = document.createRange();
+        range.setStart(text, i);
+        range.setEnd(text, i + 1);
+        seen.add(range.getBoundingClientRect().width.toFixed(1));
+      }
+    }
+    return [...seen];
+  });
+  expect(widths).toHaveLength(1);
+});
