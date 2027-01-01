@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Icon } from '@/components/icon';
 
 const LABELS = {
   copied: 'Copied',
@@ -19,7 +20,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <button
       type="button"
-      className="btn flex-[2]"
+      className="btn flex-1"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -28,6 +29,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           setResult('failed');
         }
       }}>
+      <Icon name="clipboard" />
       <span aria-live="polite">{result ? LABELS[result] : label}</span>
     </button>
   );

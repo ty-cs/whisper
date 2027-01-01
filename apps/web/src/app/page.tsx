@@ -13,6 +13,9 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { EncryptingText } from '@/components/cipher-text';
 import { CopyButton } from '@/components/copy-button';
+import { Facts } from '@/components/facts';
+import { Icon } from '@/components/icon';
+import { PasswordField } from '@/components/password-field';
 import { createSecret, deleteSecret } from '@/lib/api';
 import { prefersReducedMotion } from '@/lib/cipher';
 
@@ -25,10 +28,10 @@ const MIN_ENCRYPTING_MS = 700;
 
 // 0 means no limit.
 const VIEWS = [
-  { value: 1, label: 'once', name: 'Once', flag: ' --burn' },
-  { value: 5, label: '5x', name: '5 times', flag: ' --max-views 5' },
-  { value: 10, label: '10x', name: '10 times', flag: ' --max-views 10' },
-  { value: 0, label: 'no limit', name: 'No limit', flag: '' },
+  { value: 1, label: 'Once', name: 'Once', flag: ' --burn' },
+  { value: 5, label: '5 times', name: '5 times', flag: ' --max-views 5' },
+  { value: 10, label: '10 times', name: '10 times', flag: ' --max-views 10' },
+  { value: 0, label: 'No limit', name: 'No limit', flag: '' },
 ];
 
 const LIFETIMES = [
@@ -46,6 +49,21 @@ interface Created {
   key: string;
 }
 
+function Setting({
+  label,
+  children,
+}: {
+  label: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+      {label}
+      {children}
+    </div>
+  );
+}
+
 function Choices<T extends string | number>({
   label,
   options,
@@ -60,28 +78,51 @@ function Choices<T extends string | number>({
   disabled: boolean;
 }) {
   return (
-    <fieldset className="flex items-center" disabled={disabled}>
-      <legend className="float-left w-26 shrink-0 text-dim">{label}</legend>
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-label={option.name}
-          aria-pressed={option.value === value}
-          onClick={() => onChange(option.value)}
-          className="group h-12 cursor-pointer pr-5 text-dim hover:text-foreground aria-pressed:text-foreground">
-          <span className="border-b border-transparent py-[3px] group-aria-pressed:border-foreground">
+    <Setting
+      label={
+        <span aria-hidden="true" className="setting-label">
+          {label}
+        </span>
+      }>
+      <fieldset className="choices bg-surface" disabled={disabled}>
+        <legend className="sr-only">{label}</legend>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-label={option.name}
+            aria-pressed={option.value === value}
+            onClick={() => onChange(option.value)}
+            className="choice flex-auto px-2 text-sm sm:px-4 sm:text-base">
             {option.label}
-          </span>
-        </button>
-      ))}
-    </fieldset>
+          </button>
+        ))}
+      </fieldset>
+    </Setting>
   );
 }
 
+function Tab({
+  isSelected,
+  ...props
+}: { isSelected: boolean } & React.ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
+      aria-pressed={isSelected}
+      className="-mb-px min-h-11 cursor-pointer border-b border-transparent px-4 text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:border-foreground aria-pressed:text-foreground"
+      {...props}
+    />
+  );
+}
+
+const formatSize = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+
 export default function Home() {
+  const [mode, setMode] = useState<'text' | 'file'>('text');
   const [text, setText] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [chosenFile, setChosenFile] = useState<File | null>(null);
+  const file = mode === 'file' ? chosenFile : null;
   const [isDragging, setIsDragging] = useState(false);
   const [maxViews, setMaxViews] = useState(1);
   const [expiresIn, setExpiresIn] = useState('24h');
@@ -138,8 +179,9 @@ export default function Home() {
 
   const startOver = () => {
     setCreated(null);
+    setMode('text');
     setText('');
-    setFile(null);
+    setChosenFile(null);
     setPassword('');
     createMutation.reset();
   };
@@ -155,77 +197,99 @@ export default function Home() {
 
   if (created) {
     const url = created.address + created.key;
-    const deletion = maxViews
-      ? `Deleted after ${maxViews} ${maxViews === 1 ? 'view' : 'views'}, or in ${lifetime.name}.`
-      : `Deleted in ${lifetime.name}.`;
-
     return (
-      <main className="page gap-8">
-        <h1 className="page-title">Your link is ready</h1>
-        <p data-testid="share-url" className="wrap-anywhere">
-          <span className="text-dim">{created.address}</span>
-          {created.key}
-        </p>
-        <p className="text-dim">
-          The bright part is the key. It never reaches the server.
-        </p>
-        <div className="flex gap-2">
-          <CopyButton text={url} label="Copy link" />
-          {typeof navigator.share === 'function' && (
-            <button
-              type="button"
-              className="btn-quiet flex-1"
-              // Rejects when the person closes the share sheet.
-              onClick={() => navigator.share({ url }).catch(() => {})}>
-              Share
-            </button>
-          )}
-        </div>
-        <div className="self-start bg-[#fafafa] p-3">
-          <QRCodeSVG
-            value={url}
-            title="QR code for the link"
-            level="M"
-            bgColor="#fafafa"
-            fgColor="#09090b"
-            className="size-33 sm:size-49"
-          />
-        </div>
+      <main className="page">
         <div>
-          <p className="text-dim">{deletion}</p>
-          {password && (
-            <p className="mt-3 text-dim">
-              Send the password in a different message.
+          <h1 className="page-title">Your link is ready</h1>
+          <p className="page-lead">
+            {maxViews === 1
+              ? 'Send it to one person. It stops working after they open it.'
+              : maxViews
+                ? `It can be opened ${maxViews} times, then it’s deleted.`
+                : 'It works until it expires.'}
+          </p>
+        </div>
+        <div className="card flex flex-col sm:flex-row">
+          <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
+            <p data-testid="share-url" className="break-all">
+              <span className="text-dim">{created.address}</span>
+              {created.key}
             </p>
-          )}
-          <div className="mt-3 flex gap-8">
-            <button type="button" className="text-action" onClick={startOver}>
-              New secret
-            </button>
-            <button
-              type="button"
-              className="text-action text-danger"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteMutation.mutate(created.id)}>
-              Delete
-            </button>
+            <p className="mt-2 mb-4 text-sm text-dim">
+              The bright part is the key. The server never gets it.
+            </p>
+            <div className="mt-auto flex gap-2">
+              <CopyButton text={url} label="Copy link" />
+              {typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  aria-label="Share"
+                  className="flex size-14 cursor-pointer items-center justify-center rounded-md border border-line hover:border-dim"
+                  // Rejects when the person closes the share sheet.
+                  onClick={() => navigator.share({ url }).catch(() => {})}>
+                  <Icon name="share" />
+                </button>
+              )}
+            </div>
           </div>
+          <div className="flex items-center gap-4 border-t border-line p-4 sm:flex-col sm:gap-3 sm:border-t-0 sm:border-l sm:p-5">
+            <div className="rounded-md bg-[#fafafa] p-3">
+              <QRCodeSVG
+                value={url}
+                title="QR code for the link"
+                level="M"
+                bgColor="#fafafa"
+                fgColor="#09090b"
+                className="size-33 sm:size-44"
+              />
+            </div>
+            <p className="text-dim sm:text-sm">Scan with a phone</p>
+          </div>
+        </div>
+        <Facts
+          opens={views.name}
+          expires={lifetime.name}
+          password={password ? 'Needed' : 'None'}
+        />
+        {password && (
+          <p className="text-dim">Send the password in a different message.</p>
+        )}
+        <div className="flex gap-8">
+          <button type="button" className="text-action" onClick={startOver}>
+            <Icon name="plus" />
+            New secret
+          </button>
+          <button
+            type="button"
+            className="text-action text-danger"
+            disabled={deleteMutation.isPending}
+            onClick={() => deleteMutation.mutate(created.id)}>
+            <Icon name="trash" />
+            Delete
+          </button>
         </div>
       </main>
     );
   }
 
   const isPending = createMutation.isPending;
-  const canSubmit = !isPending && (file !== null || text.trim() !== '');
+  const canSubmit =
+    !isPending && (mode === 'file' ? file !== null : text.trim() !== '');
+
+  const changeMode = (next: typeof mode) => {
+    setInputError('');
+    setMode(next);
+  };
 
   const chooseFile = (chosen: File | undefined) => {
     if (!chosen) return;
+    setMode('file');
     if (chosen.size > MAX_FILE_MB * 1024 * 1024) {
       setInputError(`That file is too big. The limit is ${MAX_FILE_MB} MB.`);
       return;
     }
     setInputError('');
-    setFile(chosen);
+    setChosenFile(chosen);
   };
 
   const submit = () => {
@@ -245,8 +309,14 @@ export default function Home() {
 
   return (
     <main className="page">
+      <div>
+        <h1 className="page-title">Share a secret that deletes itself</h1>
+        <p className="page-lead hidden sm:block">
+          It’s encrypted in your browser. Only the link can open it.
+        </p>
+      </div>
       <form
-        className="flex flex-1 flex-col"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -254,11 +324,9 @@ export default function Home() {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
         }}>
-        <h1 className="page-title">Share a secret that deletes itself</h1>
-
         <section
           aria-label="Secret"
-          className={`mt-10 flex min-h-50 flex-1 flex-col sm:min-h-60 sm:flex-none ${isDragging ? 'outline outline-dashed outline-offset-8 outline-dim' : ''}`}
+          className={`card ${isDragging ? 'border-dim' : ''}`}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -269,19 +337,48 @@ export default function Home() {
             setIsDragging(false);
             if (!isPending) chooseFile(e.dataTransfer.files[0]);
           }}>
-          <div className="flex flex-1">
-            <span aria-hidden="true" className="w-6 shrink-0">
-              &gt;
-            </span>
-            {file ? (
-              <p className="min-w-0 flex-1 wrap-anywhere">
-                {file.name}{' '}
-                <span className="whitespace-nowrap text-dim">
-                  {(file.size / 1024).toFixed(1)} KB
-                </span>
-              </p>
+          <div className="flex border-b border-line">
+            <Tab
+              isSelected={mode === 'text'}
+              disabled={isPending}
+              onClick={() => changeMode('text')}>
+              Text
+            </Tab>
+            <Tab
+              isSelected={mode === 'file'}
+              disabled={isPending}
+              onClick={() => changeMode('file')}>
+              File
+            </Tab>
+          </div>
+          <div className="flex h-32 sm:h-34">
+            {mode === 'file' ? (
+              file ? (
+                <div className="flex min-w-0 flex-1 items-center gap-3 px-4">
+                  <Icon name="file" className="size-6 text-dim" />
+                  <p className="min-w-0 flex-1 truncate">{file.name}</p>
+                  <button
+                    type="button"
+                    className="text-action"
+                    disabled={isPending}
+                    onClick={() => setChosenFile(null)}>
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="m-3 flex flex-1 cursor-pointer items-center justify-center gap-3 rounded-md border border-dashed border-faint hover:border-dim"
+                  onClick={() => fileInputRef.current?.click()}>
+                  <Icon name="file" />
+                  <span className="sm:hidden">Choose a file</span>
+                  <span className="hidden sm:inline">
+                    Drop a file here, or choose one
+                  </span>
+                </button>
+              )
             ) : isPending ? (
-              <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">
+              <p className="min-w-0 flex-1 overflow-hidden px-4 py-3.5 whitespace-pre-wrap wrap-anywhere">
                 <EncryptingText text={text} />
               </p>
             ) : (
@@ -294,9 +391,22 @@ export default function Home() {
                   setInputError('');
                 }}
                 placeholder="Type or paste your secret"
-                className="min-w-0 flex-1 resize-none p-0 outline-none placeholder:text-dim"
+                className="min-w-0 flex-1 resize-none px-4 py-3.5 -outline-offset-2 placeholder:text-dim"
               />
             )}
+          </div>
+          <div className="card-bar border-t">
+            <span>
+              {mode === 'text'
+                ? `${text.length.toLocaleString('en')} ${text.length === 1 ? 'character' : 'characters'}`
+                : file
+                  ? formatSize(file.size)
+                  : 'No file yet'}
+            </span>
+            <span>
+              Up to{' '}
+              {mode === 'text' ? `${MAX_TEXT_KB} KB` : `${MAX_FILE_MB} MB`}
+            </span>
           </div>
           <input
             id="file-input"
@@ -310,18 +420,9 @@ export default function Home() {
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            className="text-action self-start"
-            disabled={isPending}
-            onClick={() =>
-              file ? setFile(null) : fileInputRef.current?.click()
-            }>
-            {file ? 'Remove file' : 'Attach a file'}
-          </button>
         </section>
 
-        <div className="py-4 sm:py-6">
+        <div className="flex flex-col gap-2.5 sm:gap-2">
           <Choices
             label="Opens"
             options={VIEWS}
@@ -336,35 +437,43 @@ export default function Home() {
             onChange={setExpiresIn}
             disabled={isPending}
           />
-          <div className="flex items-center">
-            <label htmlFor="password" className="w-26 shrink-0 text-dim">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="new-password"
+          <Setting
+            label={
+              <label htmlFor="password" className="setting-label">
+                Password
+              </label>
+            }>
+            <PasswordField
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="none"
+              onChange={setPassword}
+              placeholder="Optional"
+              autoComplete="new-password"
               disabled={isPending}
-              className="field"
             />
-          </div>
+          </Setting>
         </div>
 
         {error && (
-          <p role="alert" className="mb-4 text-danger">
+          <p role="alert" className="text-danger">
             {error}
           </p>
         )}
-        <button type="submit" className="btn" disabled={!canSubmit}>
-          {isPending ? 'Encrypting' : 'Encrypt and get link'}
-        </button>
+        <div>
+          <button type="submit" className="btn w-full" disabled={!canSubmit}>
+            <Icon name="lock" />
+            {isPending ? 'Encrypting' : 'Encrypt and get link'}
+          </button>
+          <p className="mt-2.5 text-center text-sm text-dim">
+            {maxViews === 0
+              ? 'Opens any number of times.'
+              : `Opens ${views.name.toLowerCase()}, then it’s deleted.`}{' '}
+            Expires in {lifetime.name}.
+          </p>
+        </div>
 
-        <p className="mt-8 hidden text-dim sm:block">
-          <span className="sr-only">The same in your terminal: </span>
-          <code>
+        <p className="hidden gap-4 text-sm text-dim sm:flex">
+          In your terminal
+          <code className="text-foreground">
             $ whisper create{views.flag} --expires {expiresIn}
             {password && ' --password ***'}
           </code>

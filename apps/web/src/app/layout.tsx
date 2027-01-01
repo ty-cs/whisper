@@ -1,24 +1,15 @@
 import type { Metadata } from 'next';
 import { JetBrains_Mono } from 'next/font/google';
-import localFont from 'next/font/local';
 import './globals.css';
 import Link from 'next/link';
 import { Toaster } from 'sonner';
 import { AnimatedTitle } from '@/components/animated-title';
+import { Icon } from '@/components/icon';
 import { Providers } from '@/components/providers';
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-jetbrains-mono',
-});
-
-// Google's subsets of JetBrains Mono leave out line-drawing characters, so the
-// diagrams would take them from a font with other widths and fall out of line.
-const monoSymbols = localFont({
-  src: './fonts/jetbrains-mono-symbols.woff2',
-  variable: '--font-mono-symbols',
-  adjustFontFallback: false,
-  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -32,12 +23,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${jetbrainsMono.variable} ${monoSymbols.variable}`}>
+    <html lang="en" className={jetbrainsMono.variable}>
       <body className="flex min-h-dvh flex-col">
         <Providers>
-          <header className="flex items-center justify-between overflow-x-clip px-5 py-2 sm:px-10">
+          <header className="flex items-center justify-between overflow-x-clip border-b border-line px-5 py-1 sm:px-10">
             <Link
               href="/"
               aria-label="Whisper"
@@ -49,13 +38,27 @@ export default function RootLayout({
             </Link>
           </header>
           {children}
+          <footer className="flex items-center justify-between border-t border-line px-5 text-sm text-dim sm:px-10">
+            <p className="flex items-center gap-2">
+              <Icon name="lock" className="size-4 text-ok" />
+              <span>
+                End-to-end encrypted
+                <span className="hidden sm:inline">
+                  . Keys never reach the server.
+                </span>
+              </span>
+            </p>
+            <a href="https://github.com/ty-cs/whisper" className="text-action">
+              Source
+            </a>
+          </footer>
           <Toaster
             position="bottom-center"
             toastOptions={{
               unstyled: true,
               classNames: {
                 toast:
-                  'w-full border border-line bg-background px-5 py-4 text-foreground',
+                  'w-full rounded-md border border-line bg-surface px-5 py-4 text-foreground',
               },
             }}
           />

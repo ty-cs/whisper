@@ -10,10 +10,14 @@ import {
 } from '@whisper/crypto';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { DecryptingText } from '@/components/cipher-text';
 import { CopyButton } from '@/components/copy-button';
+import { Facts } from '@/components/facts';
+import { Icon } from '@/components/icon';
+import { Notice } from '@/components/notice';
+import { PasswordField } from '@/components/password-field';
 import { ApiError, deleteSecret, getSecret, getSecretMeta } from '@/lib/api';
 import { fakeCipher, prefersReducedMotion } from '@/lib/cipher';
 import { describeTimeLeft } from '@/lib/time-left';
@@ -38,50 +42,18 @@ function toBlob(file: FilePayload) {
 }
 
 function describeViews({ maxViews, viewCount }: GetSecretMetaResponse) {
-  if (!maxViews) return '';
-  if (maxViews === 1) return 'You can open it once. ';
+  if (!maxViews) return 'No limit';
   const left = maxViews - viewCount;
-  return left === 1
-    ? 'It can be opened one more time. '
-    : `It can be opened ${left} more times. `;
-}
-
-/** A screen with a message and a way out. */
-function Notice({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  action?: React.ReactNode;
-}) {
-  return (
-    <main className="page gap-6">
-      <h1 className="page-title">{title}</h1>
-      <p className="text-dim">{children}</p>
-      <div className="mt-auto flex flex-col sm:mt-2">
-        {action ?? (
-          <Link href="/" className="btn">
-            Write a secret
-          </Link>
-        )}
-      </div>
-    </main>
-  );
-}
-
-function Key({ children }: { children: string }) {
-  return (
-    <kbd className="ml-3 hidden font-mono pointer-fine:inline">{children}</kbd>
-  );
+  return left === 1 ? 'Once' : `${left} times`;
 }
 
 function GoneNotice() {
   return (
-    <Notice title="This secret is gone">
-      It was already opened, or it expired. Whisper keeps no copy, so ask the
-      sender for a new link.
+    <Notice
+      title="This secret is gone"
+      icon="trash"
+      lead="It was already opened, or it expired.">
+      Whisper keeps no copy. Ask the sender for a new link.
     </Notice>
   );
 }
@@ -96,22 +68,20 @@ function FileView({ file }: { file: FilePayload }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  return (
-    <div className="flex flex-col gap-4">
-      <p className="wrap-anywhere">
-        {file.name}{' '}
-        <span className="whitespace-nowrap text-dim">
-          {(file.data.length / 1024).toFixed(1)} KB
-        </span>
+  if (!imageUrl) {
+    return (
+      <p className="flex items-center gap-3 p-4 wrap-anywhere">
+        <Icon name="file" className="size-6 text-dim" />
+        {file.name}
       </p>
-      {imageUrl && (
-        <img
-          src={imageUrl}
-          alt={file.name}
-          className="max-h-[60vh] max-w-full self-start object-contain"
-        />
-      )}
-    </div>
+    );
+  }
+  return (
+    <img
+      src={imageUrl}
+      alt={file.name}
+      className="mx-auto max-h-[45vh] max-w-full object-contain p-4"
+    />
   );
 }
 
@@ -133,9 +103,8 @@ export default function ViewSecretPage({
   const router = useRouter();
 
   const [password, setPassword] = useState('');
-  const [declined, setDeclined] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  const [cipher] = useState(() => fakeCipher(330));
+  const [cipher] = useState(() => fakeCipher(450));
   // Fetching uses up a view, so the ciphertext is kept for another try at the
   // password.
   const [fetched, setFetched] = useState<GetSecretResponse | null>(null);
@@ -191,19 +160,6 @@ export default function ViewSecretPage({
     !openMutation.isPending &&
     (!needsPassword || password !== '');
 
-  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-    if (e.target instanceof HTMLInputElement) return;
-    if (!canOpen || needsPassword || !readUrlKey()) return;
-    if (e.key === 'y') openMutation.mutate();
-    if (e.key === 'n' && !fetched) setDeclined(true);
-  });
-  useEffect(() => {
-    const listener = (e: KeyboardEvent) => onShortcut(e);
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
-  }, []);
-
   const finishReveal = useCallback(() => setRevealed(true), []);
 
   if (meta.isPending) {
@@ -225,56 +181,76 @@ export default function ViewSecretPage({
       !timeLeft;
 
     return (
-      <main className="page gap-6">
+      <main className="page">
         <h1 aria-live="polite" className="page-title">
-          {!revealed ? 'Opening' : isDeleted ? 'Opened and deleted' : 'Opened'}
+          Here’s your secret
         </h1>
-        {payload.type === 'file' ? (
-          <FileView file={payload} />
-        ) : (
-          <div className="min-h-30 whitespace-pre-wrap wrap-anywhere">
-            {revealed ? (
-              <p data-testid="secret-text">{payload.text}</p>
-            ) : (
-              <DecryptingText text={payload.text} onDone={finishReveal} />
-            )}
-          </div>
-        )}
-        {revealed && (
-          <div className="mt-auto flex flex-col gap-5 sm:mt-0">
-            <p className="text-dim">
+        <p className="flex gap-3">
+          <Icon
+            name={isDeleted ? 'trash' : 'link'}
+            className="mt-0.5 size-5 text-ok"
+          />
+          <span>
+            {isDeleted ? 'Deleted from the server.' : 'The link still works.'}{' '}
+            <span className="text-dim">
               {isDeleted
-                ? 'This is the only copy left. Save it before you close this page.'
-                : `The link still works. It expires in ${timeLeft}.`}
-            </p>
-            {payload.type === 'file' ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => download(payload)}>
-                Download
-              </button>
-            ) : (
-              <div className="flex">
-                <CopyButton text={payload.text} label="Copy" />
-              </div>
-            )}
-            <div className="flex gap-8">
-              <Link href="/" className="text-action">
-                Send a secret back
-              </Link>
-              {!isDeleted && (
-                <button
-                  type="button"
-                  className="text-action text-danger"
-                  disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate()}>
-                  Delete it now
-                </button>
+                ? 'This is the only copy left, so save it before you close this page.'
+                : `It expires in ${timeLeft}.`}
+            </span>
+          </span>
+        </p>
+        <div className="card">
+          <div className="card-bar border-b">
+            <span className="min-w-0 truncate">
+              {payload.type === 'file' ? payload.name : 'Text'}
+            </span>
+            <span className="whitespace-nowrap">
+              {payload.type === 'file'
+                ? `${(payload.data.length / 1024).toFixed(1)} KB`
+                : `${payload.text.length.toLocaleString('en')} ${payload.text.length === 1 ? 'character' : 'characters'}`}
+            </span>
+          </div>
+          {payload.type === 'file' ? (
+            <FileView file={payload} />
+          ) : (
+            <div className="min-h-36 p-4 whitespace-pre-wrap wrap-anywhere">
+              {revealed ? (
+                <p data-testid="secret-text">{payload.text}</p>
+              ) : (
+                <DecryptingText text={payload.text} onDone={finishReveal} />
               )}
             </div>
+          )}
+        </div>
+        {payload.type === 'file' ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => download(payload)}>
+            <Icon name="download" />
+            Download
+          </button>
+        ) : (
+          <div className="flex">
+            <CopyButton text={payload.text} label="Copy" />
           </div>
         )}
+        <div className="flex gap-8">
+          <Link href="/" className="text-action">
+            <Icon name="back" />
+            Send a secret back
+          </Link>
+          {!isDeleted && (
+            <button
+              type="button"
+              className="text-action text-danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate()}>
+              <Icon name="trash" />
+              Delete
+            </button>
+          )}
+        </div>
       </main>
     );
   }
@@ -286,12 +262,14 @@ export default function ViewSecretPage({
     return (
       <Notice
         title="Couldn't reach Whisper"
+        icon="offline"
+        lead="The secret hasn’t been opened."
         action={
           <button type="button" className="btn" onClick={() => meta.refetch()}>
             Try again
           </button>
         }>
-        The secret hasn&apos;t been opened. Check your connection and try again.
+        Check your connection and try again.
       </Notice>
     );
   }
@@ -309,10 +287,12 @@ export default function ViewSecretPage({
 
   if (!readUrlKey()) {
     return (
-      <Notice title="This link is incomplete">
-        The part after the # is missing or cut off, and the secret can&apos;t be
-        opened without it. Nothing was opened, so ask the sender for the whole
-        link.
+      <Notice
+        title="This link is incomplete"
+        icon="link"
+        lead="The part after the # is missing or cut off.">
+        The secret can’t be opened without it. Nothing was opened, so ask the
+        sender for the whole link.
       </Notice>
     );
   }
@@ -321,78 +301,88 @@ export default function ViewSecretPage({
     openMutation.isError && openMutation.error.name === 'OperationError';
   if (decryptFailed && !needsPassword) {
     return (
-      <Notice title="Couldn't decrypt this secret">
-        The key in the link doesn&apos;t match. Ask the sender for a new link.
+      <Notice
+        title="Couldn't decrypt this secret"
+        icon="lock"
+        lead="The key in the link doesn’t match.">
+        Ask the sender for a new link.
       </Notice>
     );
   }
 
   return (
-    <main className="page gap-6">
-      <h1 aria-live="polite" className="page-title">
-        {openMutation.isPending ? 'Opening' : 'A secret for you'}
-      </h1>
-      <p
-        aria-hidden="true"
-        className="h-30 overflow-hidden wrap-anywhere text-faint">
-        {cipher}
-      </p>
+    <main className="page">
+      <div>
+        <h1 aria-live="polite" className="page-title">
+          {openMutation.isPending ? 'Opening' : 'Someone sent you a secret'}
+        </h1>
+        <p className="page-lead">
+          {fetched
+            ? 'Keep this page open until the secret is unlocked.'
+            : 'It stays closed until you open it.'}
+        </p>
+      </div>
+      <div className="card">
+        <div className="card-bar border-b">
+          <span className="flex items-center gap-2.5">
+            <Icon name="lock" className="size-4.5 text-ok" />
+            Encrypted
+          </span>
+          <span>Text or file</span>
+        </div>
+        <p
+          aria-hidden="true"
+          className={`m-4 overflow-hidden wrap-anywhere text-faint ${needsPassword ? 'h-24' : 'h-36'}`}>
+          {cipher}
+        </p>
+      </div>
+      {!fetched && (
+        <Facts
+          opens={describeViews(meta.data)}
+          expires={timeLeft ?? 'Now'}
+          password={needsPassword ? 'Needed' : 'None'}
+        />
+      )}
       <form
-        className="mt-auto flex flex-col gap-5 sm:mt-0"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (canOpen) openMutation.mutate();
         }}>
-        {openMutation.isError ? (
+        {needsPassword && (
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <label htmlFor="password" className="setting-label">
+              Password
+            </label>
+            <PasswordField
+              value={password}
+              onChange={(value) => {
+                setPassword(value);
+                if (openMutation.isError) openMutation.reset();
+              }}
+              placeholder="Ask the sender"
+              autoComplete="off"
+              disabled={openMutation.isPending}
+            />
+          </div>
+        )}
+        {openMutation.isError && (
           <p role="alert" className="text-danger">
             {decryptFailed
               ? 'Wrong password. Keep this page open and try again.'
               : "Couldn't open it. Check your connection and try again."}
           </p>
-        ) : (
-          <p aria-live="polite" className="text-dim">
-            {fetched
-              ? 'Keep this page open until the secret is unlocked.'
-              : declined
-                ? 'Not opened. The link still works until it expires.'
-                : `${describeViews(meta.data)}It expires in ${timeLeft}.`}
+        )}
+        <button type="submit" className="btn" disabled={!canOpen}>
+          <Icon name="eye" />
+          Open it
+        </button>
+        {!fetched && (
+          <p className="text-center text-sm text-dim">
+            {meta.data.maxViews === 1 && 'You can open it once. '}
+            Not ready? Just close this page.
           </p>
         )}
-        {needsPassword && (
-          <div className="flex items-center border-b border-line">
-            <label htmlFor="password" className="w-26 shrink-0 text-dim">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="off"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (openMutation.isError) openMutation.reset();
-              }}
-              disabled={openMutation.isPending}
-              className="field"
-            />
-          </div>
-        )}
-        <div className="flex gap-2">
-          <button type="submit" className="btn flex-[2]" disabled={!canOpen}>
-            Open it
-            {!needsPassword && <Key>y</Key>}
-          </button>
-          {!fetched && (
-            <button
-              type="button"
-              className="btn-quiet flex-1"
-              disabled={openMutation.isPending}
-              onClick={() => setDeclined(true)}>
-              Not yet
-              {!needsPassword && <Key>n</Key>}
-            </button>
-          )}
-        </div>
       </form>
     </main>
   );

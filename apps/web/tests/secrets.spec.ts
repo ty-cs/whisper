@@ -116,7 +116,8 @@ test.describe('Plain secret lifecycle', () => {
     expect(shareUrl).toMatch(/\/s\/[\w-]+#/);
 
     await openSecret(page, shareUrl);
-    await expect(heading(page, 'Opened')).toBeVisible();
+    await expect(page.getByText('The link still works.')).toBeVisible();
+    await expect(page.getByTestId('secret-text')).toBeVisible();
     expect(await page.getByTestId('secret-text').textContent()).toBe(text);
   });
 
@@ -152,7 +153,7 @@ test.describe('Plain secret lifecycle', () => {
       maxViews: 0,
     });
     await openSecret(page, shareUrl);
-    await page.getByRole('button', { name: 'Delete it now' }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page).toHaveURL('/');
     await expectGone(browser, shareUrl);
   });
@@ -181,28 +182,16 @@ test.describe('Plain secret lifecycle', () => {
 // ─── Asking before opening ────────────────────────────────────────────────────
 
 test.describe('Asking before opening', () => {
-  test('visiting a link, or choosing "Not yet", uses up no view', async ({
-    page,
-  }) => {
+  test('visiting a link uses up no view', async ({ page }) => {
     const text = `ask-first-${Date.now()}`;
     const shareUrl = await createSecretAndGetUrl(page, { text });
 
     await page.goto(shareUrl);
     await expect(page.getByText(/You can open it once/)).toBeVisible();
-    await page.getByRole('button', { name: /Not yet/ }).click();
-    await expect(page.getByText(/The link still works/)).toBeVisible();
 
     await page.reload();
     await openButton(page).click();
     await expect(page.getByTestId('secret-text')).toHaveText(text);
-  });
-
-  test('y opens it', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, { text: 'shortcut' });
-    await page.goto(shareUrl);
-    await expect(openButton(page)).toBeVisible();
-    await page.keyboard.press('y');
-    await expect(page.getByTestId('secret-text')).toHaveText('shortcut');
   });
 
   test('a link without its key uses up no view', async ({ page }) => {
@@ -277,7 +266,7 @@ test.describe('View limits', () => {
   }) => {
     const shareUrl = await createSecretAndGetUrl(page, { text: 'once' });
     await openSecret(page, shareUrl);
-    await expect(heading(page, 'Opened and deleted')).toBeVisible();
+    await expect(page.getByText('Deleted from the server.')).toBeVisible();
     await expectGone(browser, shareUrl);
   });
 
@@ -287,11 +276,11 @@ test.describe('View limits', () => {
       maxViews: 5,
     });
     await page.goto(shareUrl);
-    await expect(page.getByText(/opened 5 more times/)).toBeVisible();
+    await expect(page.getByText('5 times', { exact: true })).toBeVisible();
     await openButton(page).click();
-    await expect(heading(page, 'Opened')).toBeVisible();
+    await expect(page.getByText('The link still works.')).toBeVisible();
     await page.reload();
-    await expect(page.getByText(/opened 4 more times/)).toBeVisible();
+    await expect(page.getByText('4 times', { exact: true })).toBeVisible();
   });
 });
 
@@ -299,11 +288,11 @@ test.describe('View limits', () => {
 
 test.describe('Expiry options', () => {
   const shown = {
-    '5m': /expires in (5|4) minutes/,
-    '1h': /expires in (1 hour|59 minutes)/,
-    '24h': /expires in (1 day|23 hours)/,
-    '7d': /expires in (7|6) days/,
-    '30d': /expires in (30|29) days/,
+    '5m': /^(5|4) minutes$/,
+    '1h': /^(1 hour|59 minutes)$/,
+    '24h': /^(1 day|23 hours)$/,
+    '7d': /^(7|6) days$/,
+    '30d': /^(30|29) days$/,
   };
   for (const value of ['5m', '1h', '24h', '7d', '30d'] as const) {
     test(`a secret with expiry ${value} says when it expires`, async ({
@@ -336,6 +325,14 @@ test.describe('File secrets', () => {
       ).toBeVisible({ timeout: 1000 });
     }).toPass();
   }
+
+  test('text is kept while choosing a file', async ({ page }) => {
+    await fillSecret(page, 'kept');
+    await choice(page, 'File').click();
+    await expect(submitButton(page)).toBeDisabled();
+    await choice(page, 'Text').click();
+    await expect(page.locator('#text')).toHaveValue('kept');
+  });
 
   test('largest allowed file uploads and downloads unchanged', async ({
     page,
@@ -408,23 +405,18 @@ test.describe('Error states', () => {
   });
 });
 
-test('diagram characters all have the same width', async ({ page }) => {
+test('an unknown address says so', async ({ page }) => {
+  await page.goto('/nothing-here');
+  await expect(heading(page, 'There’s nothing here')).toBeVisible();
+});
+
+test('How it works shows that the server never gets the key', async ({
+  page,
+}) => {
   await page.goto('/faq');
-  await expect(page.locator('.diagram')).toHaveCount(3);
-  const widths = await page.evaluate(async () => {
-    await document.fonts.ready;
-    const seen = new Set<string>();
-    for (const diagram of document.querySelectorAll('.diagram')) {
-      const text = diagram.firstChild as Text;
-      for (let i = 0; i < text.length; i++) {
-        if (text.data[i] === '\n') continue;
-        const range = document.createRange();
-        range.setStart(text, i);
-        range.setEnd(text, i + 1);
-        seen.add(range.getBoundingClientRect().width.toFixed(1));
-      }
-    }
-    return [...seen];
-  });
-  expect(widths).toHaveLength(1);
+  await expect(page.getByText('Never sent')).toBeVisible();
+  await expect(async () => {
+    await choice(page, 'Them').click();
+    await expect(page.getByText('Never sent')).toBeHidden({ timeout: 1000 });
+  }).toPass();
 });

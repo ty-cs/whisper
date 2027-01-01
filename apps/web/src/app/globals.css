@@ -3,16 +3,18 @@
 @theme {
   --color-background: #09090b;
   --color-foreground: #ededf0;
-  --color-dim: #8f8f99;
+  --color-surface: #121215;
+  --color-selected: #33333b;
+  --color-dim: #9a9aa5;
   --color-faint: #5b5b65;
   --color-line: #2e2e33;
+  --color-ok: #8fd6a8;
   --color-danger: #fca5a5;
 }
 
 @theme inline {
   --font-mono:
-    var(--font-mono-symbols), var(--font-jetbrains-mono), ui-monospace, Menlo,
-    Consolas, monospace;
+    var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
 body {
@@ -56,32 +58,45 @@ body {
 
 @layer components {
   .page {
-    @apply mx-auto flex w-full max-w-[680px] flex-1 flex-col px-5 pt-6 pb-5 sm:pt-14 sm:pb-10;
-  }
-
-  /* The line height matches the height of a │, so that lines join up */
-  .diagram {
-    @apply overflow-x-auto text-xs leading-[1.32] text-dim;
+    @apply mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-4 px-5 pt-5 pb-6 sm:pt-10;
   }
 
   .page-title {
     @apply text-2xl leading-8;
   }
 
-  /* The one solid action on a screen */
-  .btn {
-    @apply flex min-h-14 cursor-pointer items-center justify-center px-6 text-center bg-foreground text-background hover:bg-white disabled:cursor-not-allowed disabled:opacity-40;
+  .page-lead {
+    @apply mt-1.5 text-dim sm:mb-2;
   }
 
-  .btn-quiet {
-    @apply flex min-h-14 cursor-pointer items-center justify-center px-6 text-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-40;
+  /* At most one on a screen, around what the screen is about */
+  .card {
+    @apply rounded-lg border border-line bg-surface;
+  }
+
+  .card-bar {
+    @apply flex min-h-11 items-center justify-between gap-4 border-line px-4 text-sm text-dim;
+  }
+
+  .setting-label {
+    @apply text-sm text-dim sm:text-base;
+  }
+
+  /* A row of options, where one is selected */
+  .choices {
+    @apply flex gap-0.5 rounded-md p-1;
+  }
+
+  .choice {
+    @apply min-h-10 cursor-pointer rounded-sm whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-selected aria-pressed:text-foreground;
+  }
+
+  /* The one solid action on a screen */
+  .btn {
+    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 rounded-md bg-foreground px-6 text-center text-background hover:bg-white disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   .text-action {
-    @apply flex min-h-12 cursor-pointer items-center whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40;
-  }
-
-  .field {
-    @apply h-12 min-w-0 flex-1 bg-transparent placeholder:text-dim;
+    @apply flex min-h-12 cursor-pointer items-center gap-2.5 whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40;
   }
 }
