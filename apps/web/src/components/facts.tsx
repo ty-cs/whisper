@@ -1,4 +1,6 @@
-/** What the sender chose, in three columns. Null means not known yet. */
+/**
+ * What the sender chose, as the bottom row of a card. Null means not known yet.
+ */
 export function Facts({
   opens,
   expires,
@@ -9,17 +11,17 @@ export function Facts({
   password: string | null;
 }) {
   return (
-    <dl className="grid grid-cols-3 gap-4 py-2">
+    <dl className="grid grid-cols-3 divide-x divide-line/60 border-t border-line">
       {[
         ['Opens', opens],
         ['Expires', expires],
         ['Password', password],
       ].map(([label, value]) => (
-        <div key={label}>
+        <div key={label} className="px-4 py-3">
           <dt className="text-sm text-dim">{label}</dt>
           <dd className="mt-0.5">
             {value ?? (
-              <span className="my-1 block h-4 w-16 animate-pulse bg-control motion-reduce:animate-none" />
+              <span className="my-1 block h-4 w-14 animate-pulse bg-control motion-reduce:animate-none" />
             )}
           </dd>
         </div>

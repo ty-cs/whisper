@@ -5,6 +5,7 @@ export default function NotFound() {
     <Notice
       title="There’s nothing here"
       icon="search"
+      status="Not found"
       lead="This address doesn’t match any page.">
       If someone sent you this link, ask them to send the whole link again.
     </Notice>

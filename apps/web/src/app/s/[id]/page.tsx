@@ -21,7 +21,9 @@ import { Notice } from '@/components/notice';
 import { PasswordField } from '@/components/password-field';
 import { ApiError, deleteSecret, getSecret, getSecretMeta } from '@/lib/api';
 import { prefersReducedMotion } from '@/lib/cipher';
+import { focusOnMount } from '@/lib/focus';
 import { describeTimeLeft } from '@/lib/time-left';
+import { pulseWall } from '@/lib/wall';
 
 // When to say that looking for the secret is taking long.
 const SLOW_MS = 5000;
@@ -56,6 +58,8 @@ function GoneNotice() {
     <Notice
       title="This secret is gone"
       icon="trash"
+      status="Deleted"
+      isErased
       lead="It was already opened, or it expired.">
       Whisper keeps no copy. Ask the sender for a new link.
     </Notice>
@@ -135,6 +139,7 @@ export default function ViewSecretPage({
       return { secret, payload };
     },
     onSuccess: ({ payload }) => {
+      pulseWall();
       if (payload.type === 'file' || prefersReducedMotion()) setRevealed(true);
     },
   });
@@ -185,8 +190,9 @@ export default function ViewSecretPage({
               : 'Nothing is opened yet.'}
           </p>
         </div>
-        <EncryptedCard status="Checking the link" isBusy />
-        <Facts opens={null} expires={null} password={null} />
+        <EncryptedCard status="Checking the link" isBusy>
+          <Facts opens={null} expires={null} password={null} />
+        </EncryptedCard>
         <button type="button" className="btn" disabled>
           <Icon name="eye" />
           Open it
@@ -204,8 +210,8 @@ export default function ViewSecretPage({
       !timeLeft;
 
     return (
-      <main className="page">
-        <h1 aria-live="polite" className="page-title">
+      <main key="opened" className="page page-enter">
+        <h1 ref={focusOnMount} tabIndex={-1} className="page-title">
           Here’s your secret
         </h1>
         <p className="flex gap-3">
@@ -286,6 +292,7 @@ export default function ViewSecretPage({
       <Notice
         title="Couldn't reach Whisper"
         icon="offline"
+        status="No connection"
         lead="The secret hasn’t been opened."
         action={
           <button type="button" className="btn" onClick={() => meta.refetch()}>
@@ -313,6 +320,7 @@ export default function ViewSecretPage({
       <Notice
         title="This link is incomplete"
         icon="link"
+        status="No key"
         lead="The part after the # is missing or cut off.">
         The secret can’t be opened without it. Nothing was opened, so ask the
         sender for the whole link.
@@ -327,6 +335,7 @@ export default function ViewSecretPage({
       <Notice
         title="Couldn't decrypt this secret"
         icon="lock"
+        status="Still encrypted"
         lead="The key in the link doesn’t match.">
         Ask the sender for a new link.
       </Notice>
@@ -352,15 +361,15 @@ export default function ViewSecretPage({
               : 'Getting the secret'
         }
         isBusy={isOpening}
-        isShort={needsPassword}
-      />
-      {!isRetrying && (
-        <Facts
-          opens={describeViews(meta.data)}
-          expires={timeLeft ?? 'Now'}
-          password={needsPassword ? 'Needed' : 'None'}
-        />
-      )}
+        isShort={needsPassword}>
+        {!isRetrying && (
+          <Facts
+            opens={describeViews(meta.data)}
+            expires={timeLeft ?? 'Now'}
+            password={needsPassword ? 'Needed' : 'None'}
+          />
+        )}
+      </EncryptedCard>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -395,9 +404,13 @@ export default function ViewSecretPage({
           {isOpening ? 'Opening' : 'Open it'}
         </button>
         {!isRetrying && (
-          <p className="text-center text-sm text-dim">
-            {meta.data.maxViews === 1 && 'You can open it once. '}
-            Not ready? Just close this page.
+          <p className="text-center text-sm text-balance text-dim">
+            {meta.data.maxViews === 1 && (
+              <span className="inline-block">You can open it once.</span>
+            )}{' '}
+            <span className="inline-block">
+              Not ready? Just close this page.
+            </span>
           </p>
         )}
       </form>

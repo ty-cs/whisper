@@ -18,6 +18,8 @@ import { Icon } from '@/components/icon';
 import { PasswordField } from '@/components/password-field';
 import { createSecret, deleteSecret } from '@/lib/api';
 import { prefersReducedMotion } from '@/lib/cipher';
+import { focusOnMount } from '@/lib/focus';
+import { pulseWall } from '@/lib/wall';
 
 // Files are base64-encoded twice (envelope, then ciphertext), which adds 78%.
 // 2.4 MB is the most that fits Vercel's default 4.5 MB request body limit.
@@ -84,7 +86,7 @@ function Choices<T extends string | number>({
           {label}
         </span>
       }>
-      <fieldset className="choices" disabled={disabled}>
+      <fieldset className="choices sm:w-101" disabled={disabled}>
         <legend className="sr-only">{label}</legend>
         {options.map((option) => (
           <button
@@ -93,7 +95,7 @@ function Choices<T extends string | number>({
             aria-label={option.name}
             aria-pressed={option.value === value}
             onClick={() => onChange(option.value)}
-            className="choice flex-auto px-2 text-sm sm:px-4 sm:text-base">
+            className="choice flex-auto px-2 text-sm sm:px-3 sm:text-base">
             {option.label}
           </button>
         ))}
@@ -174,7 +176,10 @@ export default function Home() {
         key: `#${uint8ToBase58(urlKey)}`,
       };
     },
-    onSuccess: setCreated,
+    onSuccess: (result) => {
+      pulseWall();
+      setCreated(result);
+    },
   });
 
   const startOver = () => {
@@ -198,9 +203,11 @@ export default function Home() {
   if (created) {
     const url = created.address + created.key;
     return (
-      <main className="page">
+      <main key="created" className="page page-enter">
         <div>
-          <h1 className="page-title">Your link is ready</h1>
+          <h1 ref={focusOnMount} tabIndex={-1} className="page-title">
+            Your link is ready
+          </h1>
           <p className="page-lead">
             {maxViews === 1
               ? 'Send it to one person. It stops working after they open it.'
@@ -209,48 +216,50 @@ export default function Home() {
                 : 'It works until it expires.'}
           </p>
         </div>
-        <div className="card flex flex-col sm:flex-row">
-          <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
-            <p data-testid="share-url" className="break-all">
-              <span className="text-dim">{created.address}</span>
-              {created.key}
-            </p>
-            <p className="mt-2 mb-4 text-sm text-dim">
-              The bright part is the key. The server never gets it.
-            </p>
-            <div className="mt-auto flex gap-2">
-              <CopyButton text={url} label="Copy link" />
-              {typeof navigator.share === 'function' && (
-                <button
-                  type="button"
-                  aria-label="Share"
-                  className="flex size-14 cursor-pointer items-center justify-center border border-line hover:border-accent"
-                  // Rejects when the person closes the share sheet.
-                  onClick={() => navigator.share({ url }).catch(() => {})}>
-                  <Icon name="share" />
-                </button>
-              )}
+        <div className="card">
+          <div className="flex flex-col sm:flex-row">
+            <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
+              <p data-testid="share-url" className="break-all select-all">
+                <span className="text-dim">{created.address}</span>
+                <span className="text-accent">{created.key}</span>
+              </p>
+              <p className="mt-2 mb-4 text-sm text-balance text-dim">
+                The blue part is the key. The server never gets it.
+              </p>
+              <div className="mt-auto flex gap-2">
+                <CopyButton text={url} label="Copy link" />
+                {typeof navigator.share === 'function' && (
+                  <button
+                    type="button"
+                    aria-label="Share"
+                    className="flex size-14 cursor-pointer items-center justify-center border border-line hover:border-accent"
+                    // Rejects when the person closes the share sheet.
+                    onClick={() => navigator.share({ url }).catch(() => {})}>
+                    <Icon name="share" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-4 border-t border-line p-4 sm:w-1/3 sm:flex-col sm:gap-3 sm:border-t-0 sm:border-l sm:p-5">
+              <div className="bg-foreground p-3">
+                <QRCodeSVG
+                  value={url}
+                  title="QR code for the link"
+                  level="M"
+                  bgColor="#eef8ff"
+                  fgColor="#04070c"
+                  className="size-33 sm:size-40"
+                />
+              </div>
+              <p className="text-dim sm:text-sm">Scan with a phone</p>
             </div>
           </div>
-          <div className="flex items-center gap-4 border-t border-line p-4 sm:flex-col sm:gap-3 sm:border-t-0 sm:border-l sm:p-5">
-            <div className="bg-[#fafafa] p-3">
-              <QRCodeSVG
-                value={url}
-                title="QR code for the link"
-                level="M"
-                bgColor="#fafafa"
-                fgColor="#04070c"
-                className="size-33 sm:size-44"
-              />
-            </div>
-            <p className="text-dim sm:text-sm">Scan with a phone</p>
-          </div>
+          <Facts
+            opens={views.name}
+            expires={lifetime.name}
+            password={password ? 'Needed' : 'None'}
+          />
         </div>
-        <Facts
-          opens={views.name}
-          expires={lifetime.name}
-          password={password ? 'Needed' : 'None'}
-        />
         {password && (
           <p className="text-dim">Send the password in a different message.</p>
         )}
@@ -308,7 +317,7 @@ export default function Home() {
       `Couldn't create the link. ${createMutation.error.message}`);
 
   return (
-    <main className="page">
+    <main key="write" className="page page-enter">
       <div>
         <h1 className="page-title">Share a secret that deletes itself</h1>
         <p className="page-lead hidden sm:block">
@@ -326,12 +335,17 @@ export default function Home() {
         }}>
         <section
           aria-label="Secret"
-          className={`card ${isDragging ? 'border-accent' : ''}`}
+          className="card"
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
           }}
-          onDragLeave={() => setIsDragging(false)}
+          onDragLeave={(e) => {
+            // Moving onto something inside the card isn't leaving it.
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setIsDragging(false);
+            }
+          }}
           onDrop={(e) => {
             e.preventDefault();
             setIsDragging(false);
@@ -351,7 +365,13 @@ export default function Home() {
               File
             </Tab>
           </div>
-          <div className="flex h-32 sm:h-34">
+          <div className="relative flex h-32 sm:h-[clamp(8.5rem,100vh-42rem,16rem)]">
+            {isDragging && (
+              <p className="pointer-events-none absolute inset-0 flex items-center justify-center gap-3 bg-control text-accent">
+                <Icon name="file" />
+                Drop it here
+              </p>
+            )}
             {mode === 'file' ? (
               file ? (
                 <div className="flex min-w-0 flex-1 items-center gap-3 px-4">
@@ -392,7 +412,7 @@ export default function Home() {
                   setInputError('');
                 }}
                 placeholder="Type or paste your secret"
-                className="min-w-0 flex-1 resize-none px-4 py-3.5 -outline-offset-2 placeholder:text-dim"
+                className="min-w-0 flex-1 resize-none px-4 py-3.5 caret-accent outline-none placeholder:text-dim"
               />
             )}
           </div>
@@ -463,11 +483,13 @@ export default function Home() {
             <Icon name="lock" />
             {isPending ? 'Encrypting' : 'Encrypt and get link'}
           </button>
-          <p className="mt-2.5 text-center text-sm text-dim">
-            {maxViews === 0
-              ? 'Opens any number of times.'
-              : `Opens ${views.name.toLowerCase()}, then it’s deleted.`}{' '}
-            Expires in {lifetime.name}.
+          <p className="mt-2.5 text-center text-sm text-balance text-dim">
+            <span className="inline-block">
+              {maxViews === 0
+                ? 'Opens any number of times.'
+                : `Opens ${views.name.toLowerCase()}, then it’s deleted.`}
+            </span>{' '}
+            <span className="inline-block">Expires in {lifetime.name}.</span>
           </p>
         </div>
 

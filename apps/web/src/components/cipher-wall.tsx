@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { fakeCipher, prefersReducedMotion } from '@/lib/cipher';
+import { WALL_PULSE } from '@/lib/wall';
 
 const CELL_WIDTH = 10;
 const CELL_HEIGHT = 22;
@@ -11,6 +12,7 @@ const SHUFFLE_MS = 90;
 const SHUFFLE_SHARE = 80;
 // Keeps large screens from using much CPU.
 const MAX_SHUFFLED = 60;
+const PULSE_BOOST = 8;
 
 /** Ciphertext behind every page. A brighter copy shows around the mouse. */
 export function CipherWall() {
@@ -56,11 +58,14 @@ export function CipherWall() {
       });
     };
 
+    const isPulsing = () => 'pulse' in wall.dataset;
+
     const shuffle = () => {
       if (document.hidden) return;
       const count = columns * rows;
       const changes = Math.min(Math.ceil(count / SHUFFLE_SHARE), MAX_SHUFFLED);
-      for (const letter of fakeCipher(changes)) {
+      const boost = isPulsing() ? PULSE_BOOST : 1;
+      for (const letter of fakeCipher(changes * boost)) {
         drawLetter(Math.floor(Math.random() * count), letter);
       }
     };
@@ -69,6 +74,13 @@ export function CipherWall() {
       if (e.pointerType !== 'mouse') return;
       wall.style.setProperty('--light-x', `${e.clientX}px`);
       wall.style.setProperty('--light-y', `${e.clientY}px`);
+    };
+
+    const startPulse = () => {
+      if (!prefersReducedMotion()) wall.dataset.pulse = '';
+    };
+    const endPulse = () => {
+      delete wall.dataset.pulse;
     };
 
     const observer = new ResizeObserver(fill);
@@ -82,12 +94,16 @@ export function CipherWall() {
       ? undefined
       : setInterval(shuffle, SHUFFLE_MS);
     window.addEventListener('pointermove', moveLight);
+    window.addEventListener(WALL_PULSE, startPulse);
+    wall.addEventListener('animationend', endPulse);
 
     return () => {
       isMounted = false;
       observer.disconnect();
       clearInterval(timer);
       window.removeEventListener('pointermove', moveLight);
+      window.removeEventListener(WALL_PULSE, startPulse);
+      wall.removeEventListener('animationend', endPulse);
     };
   }, []);
 

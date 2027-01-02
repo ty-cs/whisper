@@ -494,3 +494,16 @@ test.describe('Background', () => {
     expect(await wall(page)).toBe(before);
   });
 });
+
+test.describe('Server status', () => {
+  test('says how fast the server answers', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/Online\s*\d+ ms/);
+  });
+
+  test('says when the server is offline', async ({ page }) => {
+    await page.route('**/api/health', (route) => route.abort());
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText('Offline');
+  });
+});

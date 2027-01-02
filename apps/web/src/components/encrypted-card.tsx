@@ -13,10 +13,12 @@ export function EncryptedCard({
   status,
   isBusy,
   isShort = false,
+  children,
 }: {
   status: string;
   isBusy: boolean;
   isShort?: boolean;
+  children?: React.ReactNode;
 }) {
   const [cipher, setCipher] = useState('');
 
@@ -55,6 +57,7 @@ export function EncryptedCard({
         className={`m-4 overflow-hidden wrap-anywhere text-faint ${isShort ? 'h-24' : 'h-36'}`}>
         {cipher}
       </p>
+      {children}
     </div>
   );
 }

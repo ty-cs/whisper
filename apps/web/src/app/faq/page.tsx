@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Icon } from '@/components/icon';
 import { WhoSeesWhat } from '@/components/who-sees-what';
 
@@ -42,43 +43,57 @@ const QUESTIONS = [
     answer:
       'A device that’s already compromised, a tampered copy of this site, or a person who shares what they read.',
   },
-  {
-    question: 'Technical details',
-    answer: (
-      <dl className="space-y-2">
-        {DETAILS.map(([name, value]) => (
-          <div key={name} className="sm:flex sm:gap-4">
-            <dt className="shrink-0 text-foreground sm:w-32">{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    ),
-  },
 ];
 
 export default function FaqPage() {
   return (
-    <main className="page">
+    <main className="page page-enter">
       <div>
         <h1 className="page-title">How it works</h1>
-        <p className="page-lead">See what each side can read.</p>
+        <p className="page-lead">
+          Pick a side to see what it can read of the same secret.
+        </p>
       </div>
       <WhoSeesWhat />
-      <div className="divide-y divide-line">
-        {QUESTIONS.map(({ question, answer }) => (
-          <details key={question} className="group">
-            <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-4 [&::-webkit-details-marker]:hidden">
+
+      <section className="mt-6">
+        <h2 className="section-title">Questions</h2>
+        {QUESTIONS.map(({ question, answer }, i) => (
+          <details
+            key={question}
+            name="questions"
+            open={i === 0}
+            className="question group">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 group-open:text-accent hover:text-accent [&::-webkit-details-marker]:hidden">
               {question}
               <Icon
                 name="plus"
-                className="size-4.5 text-dim group-open:rotate-45"
+                className="size-4.5 text-dim transition-transform duration-200 group-open:rotate-45 group-open:text-accent motion-reduce:transition-none"
               />
             </summary>
-            <div className="pb-4 text-dim">{answer}</div>
+            <p className="max-w-[62ch] pb-5 text-dim">{answer}</p>
           </details>
         ))}
-      </div>
+      </section>
+
+      <section className="mt-6">
+        <h2 className="section-title">Under the hood</h2>
+        <dl>
+          {DETAILS.map(([name, value]) => (
+            <div
+              key={name}
+              className="border-b border-line/60 py-3.5 sm:flex sm:gap-4">
+              <dt className="shrink-0 text-dim sm:w-32">{name}</dt>
+              <dd className="max-sm:mt-0.5">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <Link href="/" className="btn mt-4">
+        <Icon name="lock" />
+        Write a secret
+      </Link>
     </main>
   );
 }

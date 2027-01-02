@@ -65,3 +65,7 @@ export async function deleteSecret(id: string): Promise<DeleteSecretResponse> {
     .json<DeleteSecretResponse>()
     .catch(extractError);
 }
+
+export async function checkHealth(): Promise<void> {
+  await api.get('health', { retry: 0, timeout: 10_000 });
+}

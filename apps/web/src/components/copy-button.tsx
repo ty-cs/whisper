@@ -29,7 +29,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           setResult('failed');
         }
       }}>
-      <Icon name="clipboard" />
+      <Icon name={result === 'copied' ? 'check' : 'clipboard'} />
       <span aria-live="polite">{result ? LABELS[result] : label}</span>
     </button>
   );

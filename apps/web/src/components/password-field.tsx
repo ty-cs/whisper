@@ -19,7 +19,7 @@ export function PasswordField({
   const [isShown, setIsShown] = useState(false);
 
   return (
-    <div className="flex h-12 bg-control sm:w-101">
+    <div className="flex h-12 bg-control outline-accent has-[input:focus-visible]:outline-2 sm:w-101">
       <input
         id="lock"
         type="text"
@@ -31,7 +31,7 @@ export function PasswordField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
-        className={`min-w-0 flex-1 px-3.5 placeholder:text-dim ${isShown || !value ? '' : 'masked'}`}
+        className={`min-w-0 flex-1 px-3.5 outline-none placeholder:text-dim ${isShown || !value ? '' : 'masked'}`}
       />
       <button
         type="button"
