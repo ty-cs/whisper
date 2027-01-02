@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import Link from 'next/link';
 import { Toaster } from 'sonner';
@@ -15,6 +16,14 @@ const jetbrainsMono = JetBrains_Mono({
   variable: '--font-jetbrains-mono',
 });
 
+// Draws every character as a dot, as wide as a JetBrains Mono letter.
+const dots = localFont({
+  src: '../fonts/dots.woff2',
+  variable: '--font-dots',
+  display: 'block',
+  adjustFontFallback: false,
+});
+
 export const metadata: Metadata = {
   title: 'WHISPER | Anonymous E2EE secret sharing',
   description: 'End-to-End Encrypted Secrets.',
@@ -28,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={jetbrainsMono.variable}>
+    <html lang="en" className={`${jetbrainsMono.variable} ${dots.variable}`}>
       <body className="flex min-h-dvh flex-col">
         <CipherWall />
         <Providers>

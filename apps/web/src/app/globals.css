@@ -128,7 +128,7 @@ html {
 
 @layer components {
   .masked {
-    -webkit-text-security: disc;
+    font-family: var(--font-dots);
   }
 
   .wall {

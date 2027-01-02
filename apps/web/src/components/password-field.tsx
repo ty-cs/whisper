@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { Icon } from '@/components/icon';
 
 /**
- * A plain text input that hides its letters. With type="password", password
- * managers take the page for a login and offer to fill in the secret.
+ * A plain text input that hides its letters. If a password manager takes it for
+ * a login's password, it offers to fill in the secret as the username. iCloud
+ * Passwords does so for type="password", for -webkit-text-security, and for a
+ * "Password" input followed by a button that says "show" or "hide".
  */
 export function PasswordField({
   value,
@@ -35,7 +37,7 @@ export function PasswordField({
       />
       <button
         type="button"
-        aria-label={isShown ? 'Hide password' : 'Show password'}
+        aria-label={isShown ? 'Mask password' : 'Reveal password'}
         onClick={() => setIsShown(!isShown)}
         className="flex w-12 cursor-pointer items-center justify-center text-dim hover:text-foreground">
         <Icon name={isShown ? 'eyeOff' : 'eye'} />

@@ -448,11 +448,15 @@ test('the password is hidden without looking like a login', async ({
   await page.goto('/');
   const password = page.getByLabel('Password', { exact: true });
   await password.fill('hunter2');
-  await expect(password).toHaveCSS('-webkit-text-security', 'disc');
-  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await expect(password).toHaveCSS('font-family', /dots/);
 
-  await page.getByRole('button', { name: 'Show password' }).click();
+  // What iCloud Passwords looks for, see PasswordField.
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(password).toHaveCSS('-webkit-text-security', 'none');
+  await expect(page.getByRole('button', { name: /show|hide/i })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Reveal password' }).click();
+  await expect(password).not.toHaveCSS('font-family', /dots/);
 });
 
 test('an unknown address says so', async ({ page }) => {
