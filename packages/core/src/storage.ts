@@ -38,10 +38,15 @@ export function parseDuration(duration: string): number {
     }
 }
 
-/**
- * Allowed expiry options.
- */
-export const EXPIRY_OPTIONS = ['5m', '1h', '24h', '7d', '30d'] as const;
+const MIN_EXPIRY_SECONDS = parseDuration('5m');
+const MAX_EXPIRY_SECONDS = parseDuration('30d');
+
+/** True for a duration like "90m", "36h" or "3d", from 5 minutes to 30 days. */
+export function isValidExpiry(expiry: string): boolean {
+    if (!/^\d{1,5}[mhd]$/.test(expiry)) return false;
+    const seconds = parseDuration(expiry);
+    return seconds >= MIN_EXPIRY_SECONDS && seconds <= MAX_EXPIRY_SECONDS;
+}
 
 /**
  * The storage adapter interface.

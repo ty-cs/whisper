@@ -347,6 +347,59 @@ test.describe('Expiry options', () => {
   }
 });
 
+test.describe('Custom limits', () => {
+  test('a secret takes its own number of opens and expiry', async ({
+    page,
+  }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    await page.getByLabel('Number of opens').fill('2');
+    await choice(page, 'Custom expires').click();
+    await page.getByLabel('Time until it expires').fill('90');
+    await page.getByLabel('Unit of time').selectOption('min');
+    await expect(
+      page.getByText('whisper create --max-views 2 --expires 90m'),
+    ).toBeVisible();
+    await submitButton(page).click();
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
+    await expect(page.getByText('90 minutes', { exact: true })).toBeVisible();
+
+    const shareUrl = await page.getByTestId('share-url').textContent();
+    await page.goto(shareUrl ?? '');
+    await expect(page.getByText('2 times', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 hour', { exact: true })).toBeVisible();
+  });
+
+  test('one custom open means once', async ({ page }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    await page.getByLabel('Number of opens').fill('1');
+    await expect(page.getByText('Opens once, then')).toBeVisible();
+    await submitButton(page).click();
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
+  });
+
+  test('limits the server would refuse are blocked', async ({ page }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    for (const amount of ['', '0', '10001']) {
+      await page.getByLabel('Number of opens').fill(amount);
+      await expect(page.getByText('from 1 to 10,000 opens')).toBeVisible();
+      await expect(submitButton(page)).toBeDisabled();
+    }
+    // Going back to a preset clears the problem.
+    await choice(page, 'Once').click();
+    await expect(submitButton(page)).toBeEnabled();
+
+    await choice(page, 'Custom expires').click();
+    await page.getByLabel('Time until it expires').fill('31');
+    await expect(page.getByText('from 5 minutes to 30 days')).toBeVisible();
+    await expect(submitButton(page)).toBeDisabled();
+    await page.getByLabel('Unit of time').selectOption('hours');
+    await expect(submitButton(page)).toBeEnabled();
+  });
+});
+
 // ─── File secrets ─────────────────────────────────────────────────────────────
 
 test.describe('File secrets', () => {

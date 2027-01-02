@@ -18,7 +18,7 @@ func TestRunCreateFlagValidation(t *testing.T) {
 		},
 		{
 			name:            "invalid --expires value",
-			args:            []string{"--expires", "99h", "--quiet", "--text", "hello"},
+			args:            []string{"--expires", "31d", "--quiet", "--text", "hello"},
 			wantErrContains: "invalid --expires value",
 		},
 		{
@@ -55,6 +55,19 @@ func TestRunCreateFlagValidation(t *testing.T) {
 				t.Errorf("error %q does not contain %q", err.Error(), tt.wantErrContains)
 			}
 		})
+	}
+}
+
+func TestIsValidExpiry(t *testing.T) {
+	for _, expires := range []string{"5m", "90m", "24h", "99h", "3d", "720h", "30d"} {
+		if !isValidExpiry(expires) {
+			t.Errorf("%q should be valid", expires)
+		}
+	}
+	for _, expires := range []string{"", "4m", "0h", "31d", "43201m", "1.5h", "-1d", "300s", "h", "5m\n"} {
+		if isValidExpiry(expires) {
+			t.Errorf("%q should be invalid", expires)
+		}
 	}
 }
 

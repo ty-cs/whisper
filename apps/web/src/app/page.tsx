@@ -11,6 +11,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { AmountInput, Choices, Setting } from '@/components/choices';
 import { EncryptingText } from '@/components/cipher-text';
 import { CopyButton } from '@/components/copy-button';
 import { Facts } from '@/components/facts';
@@ -19,6 +20,14 @@ import { PasswordField } from '@/components/password-field';
 import { createSecret, deleteSecret } from '@/lib/api';
 import { prefersReducedMotion } from '@/lib/cipher';
 import { focusOnMount } from '@/lib/focus';
+import {
+  isValidExpiry,
+  isValidOpens,
+  nameExpiry,
+  nameOpens,
+  UNITS,
+  type Unit,
+} from '@/lib/limits';
 import { pulseWall } from '@/lib/wall';
 
 // Files are base64-encoded twice (envelope, then ciphertext), which adds 78%.
@@ -29,79 +38,24 @@ const MAX_TEXT_KB = 700;
 const MIN_ENCRYPTING_MS = 700;
 
 // 0 means no limit.
-const VIEWS = [
-  { value: 1, label: 'Once', name: 'Once', flag: ' --burn' },
-  { value: 5, label: '5 times', name: '5 times', flag: ' --max-views 5' },
-  { value: 10, label: '10 times', name: '10 times', flag: ' --max-views 10' },
-  { value: 0, label: 'No limit', name: 'No limit', flag: '' },
-];
+const OPENS = [
+  { value: 1, label: 'Once' },
+  { value: 5, label: '5×' },
+  { value: 10, label: '10×' },
+  { value: 0, label: 'No limit' },
+].map((option) => ({ ...option, name: nameOpens(option.value) }));
 
-const LIFETIMES = [
-  { value: '5m', label: '5m', name: '5 minutes' },
-  { value: '1h', label: '1h', name: '1 hour' },
-  { value: '24h', label: '24h', name: '24 hours' },
-  { value: '7d', label: '7d', name: '7 days' },
-  { value: '30d', label: '30d', name: '30 days' },
-];
+const EXPIRIES = ['5m', '1h', '24h', '7d', '30d'].map((value) => ({
+  value,
+  label: value,
+  name: nameExpiry(value),
+}));
 
 interface Created {
   id: string;
   /** The link up to the key, and the key with its leading #. */
   address: string;
   key: string;
-}
-
-function Setting({
-  label,
-  children,
-}: {
-  label: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-      {label}
-      {children}
-    </div>
-  );
-}
-
-function Choices<T extends string | number>({
-  label,
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  options: { value: T; label: string; name: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled: boolean;
-}) {
-  return (
-    <Setting
-      label={
-        <span aria-hidden="true" className="setting-label">
-          {label}
-        </span>
-      }>
-      <fieldset className="choices sm:w-101" disabled={disabled}>
-        <legend className="sr-only">{label}</legend>
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-label={option.name}
-            aria-pressed={option.value === value}
-            onClick={() => onChange(option.value)}
-            className="choice flex-auto px-2 text-sm sm:px-3 sm:text-base">
-            {option.label}
-          </button>
-        ))}
-      </fieldset>
-    </Setting>
-  );
 }
 
 function Tab({
@@ -126,15 +80,25 @@ export default function Home() {
   const [chosenFile, setChosenFile] = useState<File | null>(null);
   const file = mode === 'file' ? chosenFile : null;
   const [isDragging, setIsDragging] = useState(false);
-  const [maxViews, setMaxViews] = useState(1);
-  const [expiresIn, setExpiresIn] = useState('24h');
+  const [presetOpens, setPresetOpens] = useState(1);
+  const [presetExpiry, setPresetExpiry] = useState('24h');
+  // These stay null until the custom choice is picked.
+  const [customOpens, setCustomOpens] = useState<string | null>(null);
+  const [customExpiry, setCustomExpiry] = useState<string | null>(null);
+  const [expiryUnit, setExpiryUnit] = useState<Unit>('d');
   const [password, setPassword] = useState('');
   const [inputError, setInputError] = useState('');
   const [created, setCreated] = useState<Created | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const views = VIEWS.find((v) => v.value === maxViews) ?? VIEWS[0];
-  const lifetime = LIFETIMES.find((l) => l.value === expiresIn) ?? LIFETIMES[2];
+  const areOpensValid = customOpens === null || isValidOpens(customOpens);
+  const isExpiryValid =
+    customExpiry === null || isValidExpiry(customExpiry, expiryUnit);
+  const maxViews = customOpens === null ? presetOpens : Number(customOpens);
+  const expiresIn =
+    customExpiry === null
+      ? presetExpiry
+      : `${Number(customExpiry)}${expiryUnit}`;
 
   const createMutation = useMutation({
     mutationFn: async (): Promise<Created> => {
@@ -212,7 +176,7 @@ export default function Home() {
             {maxViews === 1
               ? 'Send it to one person. It stops working after they open it.'
               : maxViews
-                ? `It can be opened ${maxViews} times, then it’s deleted.`
+                ? `It can be opened ${nameOpens(maxViews)}, then it’s deleted.`
                 : 'It works until it expires.'}
           </p>
         </div>
@@ -255,8 +219,8 @@ export default function Home() {
             </div>
           </div>
           <Facts
-            opens={views.name}
-            expires={lifetime.name}
+            opens={nameOpens(maxViews)}
+            expires={nameExpiry(expiresIn)}
             password={password ? 'Needed' : 'None'}
           />
         </div>
@@ -283,7 +247,17 @@ export default function Home() {
 
   const isPending = createMutation.isPending;
   const canSubmit =
-    !isPending && (mode === 'file' ? file !== null : text.trim() !== '');
+    !isPending &&
+    areOpensValid &&
+    isExpiryValid &&
+    (mode === 'file' ? file !== null : text.trim() !== '');
+
+  const opensFlag =
+    maxViews === 0
+      ? ''
+      : maxViews === 1
+        ? ' --burn'
+        : ` --max-views ${maxViews}`;
 
   const changeMode = (next: typeof mode) => {
     setInputError('');
@@ -446,16 +420,60 @@ export default function Home() {
         <div className="flex flex-col gap-2.5 sm:gap-2">
           <Choices
             label="Opens"
-            options={VIEWS}
-            value={maxViews}
-            onChange={setMaxViews}
+            options={OPENS}
+            value={presetOpens}
+            onChange={(value) => {
+              setPresetOpens(value);
+              setCustomOpens(null);
+            }}
+            isCustom={customOpens !== null}
+            onCustom={() => setCustomOpens('3')}
+            custom={
+              <>
+                <AmountInput
+                  label="Number of opens"
+                  value={customOpens ?? ''}
+                  onChange={setCustomOpens}
+                  isValid={areOpensValid}
+                />
+                <span aria-hidden="true" className="text-sm sm:text-base">
+                  {Number(customOpens) === 1 ? 'time' : 'times'}
+                </span>
+              </>
+            }
             disabled={isPending}
           />
           <Choices
             label="Expires"
-            options={LIFETIMES}
-            value={expiresIn}
-            onChange={setExpiresIn}
+            options={EXPIRIES}
+            value={presetExpiry}
+            onChange={(value) => {
+              setPresetExpiry(value);
+              setCustomExpiry(null);
+            }}
+            isCustom={customExpiry !== null}
+            onCustom={() => setCustomExpiry('3')}
+            custom={
+              <>
+                <AmountInput
+                  label="Time until it expires"
+                  value={customExpiry ?? ''}
+                  onChange={setCustomExpiry}
+                  isValid={isExpiryValid}
+                />
+                <select
+                  aria-label="Unit of time"
+                  value={expiryUnit}
+                  onChange={(e) => setExpiryUnit(e.target.value as Unit)}
+                  className="min-h-10 cursor-pointer bg-accent focus-visible:outline-background">
+                  {Object.entries(UNITS).map(([unit, { label }]) => (
+                    <option key={unit} value={unit}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            }
             disabled={isPending}
           />
           <Setting
@@ -483,20 +501,38 @@ export default function Home() {
             <Icon name="lock" />
             {isPending ? 'Encrypting' : 'Encrypt and get link'}
           </button>
-          <p className="mt-2.5 text-center text-sm text-balance text-dim">
-            <span className="inline-block">
-              {maxViews === 0
-                ? 'Opens any number of times.'
-                : `Opens ${views.name.toLowerCase()}, then it’s deleted.`}
-            </span>{' '}
-            <span className="inline-block">Expires in {lifetime.name}.</span>
+          <p
+            id="limits"
+            aria-live="polite"
+            className="mt-2.5 text-center text-sm text-balance text-dim">
+            {!areOpensValid ? (
+              <span className="text-danger">
+                Choose from 1 to 10,000 opens.
+              </span>
+            ) : !isExpiryValid ? (
+              <span className="text-danger">
+                Choose an expiry from 5 minutes to 30 days.
+              </span>
+            ) : (
+              <>
+                <span className="inline-block">
+                  {maxViews === 0
+                    ? 'Opens any number of times.'
+                    : `Opens ${nameOpens(maxViews).toLowerCase()}, then it’s deleted.`}
+                </span>{' '}
+                <span className="inline-block">
+                  Expires in {nameExpiry(expiresIn)}.
+                </span>
+              </>
+            )}
           </p>
         </div>
 
-        <p className="hidden gap-4 text-sm text-dim sm:flex">
+        <p
+          className={`hidden gap-4 text-sm text-dim sm:flex ${areOpensValid && isExpiryValid ? '' : 'invisible'}`}>
           In your terminal
           <code className="text-foreground">
-            $ whisper create{views.flag} --expires {expiresIn}
+            $ whisper create{opensFlag} --expires {expiresIn}
             {password && ' --password ***'}
           </code>
         </p>
