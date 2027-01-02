@@ -7,12 +7,12 @@ import { WALL_PULSE } from '@/lib/wall';
 const CELL_WIDTH = 10;
 const CELL_HEIGHT = 22;
 const FONT_SIZE = 14;
-const SHUFFLE_MS = 90;
+const SHUFFLE_MS = 150;
 // One in this many letters changes each time.
-const SHUFFLE_SHARE = 80;
+const SHUFFLE_SHARE = 160;
 // Keeps large screens from using much CPU.
-const MAX_SHUFFLED = 60;
-const PULSE_BOOST = 8;
+const MAX_SHUFFLED = 30;
+const PULSE_BOOST = 12;
 
 /** Ciphertext behind every page. A brighter copy shows around the mouse. */
 export function CipherWall() {

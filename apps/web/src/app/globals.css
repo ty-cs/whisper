@@ -9,7 +9,7 @@
   --color-dim: #a9bfcd;
   --color-faint: #5f9cb8;
   --color-line: #33566b;
-  --color-wall: #173142;
+  --color-wall: #0f212d;
   --color-wall-lit: #7fd4f2;
   --color-ok: #4ade80;
   --color-danger: #fca5a5;
@@ -136,8 +136,8 @@ html {
     --light-x: 50%;
     --light-y: 88%;
     transition:
-      --light-x 200ms ease-out,
-      --light-y 200ms ease-out;
+      --light-x 500ms ease-out,
+      --light-y 500ms ease-out;
     @apply pointer-events-none fixed inset-0 -z-10;
   }
 
@@ -151,6 +151,7 @@ html {
   }
 
   .wall-light {
+    @apply opacity-30 transition-opacity duration-300;
     mask-image:
       radial-gradient(
         circle 260px at var(--light-x) var(--light-y),
@@ -165,6 +166,10 @@ html {
       );
   }
 
+  .wall[data-pulse] .wall-light {
+    @apply opacity-70;
+  }
+
   @media (width >= 40rem) {
     .wall {
       --light-x: 12%;
@@ -174,7 +179,7 @@ html {
 
   /* Solid enough to read on, with soft edges. The wall shows around it. */
   .page {
-    @apply mx-auto flex w-full max-w-[720px] flex-col gap-4 bg-background/93 px-5 pt-5 pb-6 shadow-[0_0_24px_16px] shadow-background/93 sm:pb-10 sm:pt-[clamp(2.5rem,(100vh-56rem)/3,12rem)] sm:shadow-[0_0_40px_30px];
+    @apply mx-auto flex w-full max-w-[720px] flex-col gap-4 bg-background/93 px-5 pt-5 pb-6 shadow-[0_0_24px_16px] shadow-background/93 sm:pt-[clamp(2.5rem,(100vh-56rem)/3,12rem)] sm:shadow-[0_0_40px_30px];
   }
 
   .page-title {
