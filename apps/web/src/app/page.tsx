@@ -224,7 +224,7 @@ export default function Home() {
                 <span className="text-accent">{created.key}</span>
               </p>
               <p className="mt-2 mb-4 text-sm text-balance text-dim">
-                The blue part is the key. The server never gets it.
+                The bright part is the key. The server never gets it.
               </p>
               <div className="mt-auto flex gap-2">
                 <CopyButton text={url} label="Copy link" />
@@ -246,8 +246,8 @@ export default function Home() {
                   value={url}
                   title="QR code for the link"
                   level="M"
-                  bgColor="#eef8ff"
-                  fgColor="#04070c"
+                  bgColor="#f1f1f3"
+                  fgColor="#08080a"
                   className="size-33 sm:size-40"
                 />
               </div>

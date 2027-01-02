@@ -150,7 +150,7 @@ export function AnimatedTitle() {
 
       case 5: // Hush: a glow passes through the letters
         anime.animate(chars, {
-          color: ['#173142', '#ffffff', '#eef8ff'],
+          color: ['#3a3a42', '#ffffff', '#f1f1f3'],
           textShadow: [
             '0 0 0px rgba(255,255,255,0)',
             '0 0 8px rgba(255,255,255,0.55)',

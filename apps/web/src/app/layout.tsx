@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   description: 'End-to-End Encrypted Secrets.',
 };
 
-export const viewport: Viewport = { themeColor: '#04070c' };
+export const viewport: Viewport = { themeColor: '#08080a' };
 
 export default function RootLayout({
   children,
