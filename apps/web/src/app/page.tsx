@@ -110,7 +110,7 @@ function Tab({
     <button
       type="button"
       aria-pressed={isSelected}
-      className="-mb-px min-h-11 cursor-pointer border-b border-transparent px-4 text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:border-foreground aria-pressed:text-foreground"
+      className="-mb-px min-h-11 cursor-pointer border-b border-transparent px-4 text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:border-accent aria-pressed:text-accent"
       {...props}
     />
   );
@@ -224,7 +224,7 @@ export default function Home() {
                 <button
                   type="button"
                   aria-label="Share"
-                  className="flex size-14 cursor-pointer items-center justify-center rounded-md border border-line hover:border-dim"
+                  className="flex size-14 cursor-pointer items-center justify-center border border-line hover:border-accent"
                   // Rejects when the person closes the share sheet.
                   onClick={() => navigator.share({ url }).catch(() => {})}>
                   <Icon name="share" />
@@ -233,13 +233,13 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-4 border-t border-line p-4 sm:flex-col sm:gap-3 sm:border-t-0 sm:border-l sm:p-5">
-            <div className="rounded-md bg-[#fafafa] p-3">
+            <div className="bg-[#fafafa] p-3">
               <QRCodeSVG
                 value={url}
                 title="QR code for the link"
                 level="M"
                 bgColor="#fafafa"
-                fgColor="#09090b"
+                fgColor="#04070c"
                 className="size-33 sm:size-44"
               />
             </div>
@@ -326,7 +326,7 @@ export default function Home() {
         }}>
         <section
           aria-label="Secret"
-          className={`card ${isDragging ? 'border-dim' : ''}`}
+          className={`card ${isDragging ? 'border-accent' : ''}`}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -368,7 +368,7 @@ export default function Home() {
               ) : (
                 <button
                   type="button"
-                  className="m-3 flex flex-1 cursor-pointer items-center justify-center gap-3 rounded-md border border-dashed border-faint hover:border-dim"
+                  className="m-3 flex flex-1 cursor-pointer items-center justify-center gap-3 border border-dashed border-faint hover:border-accent"
                   onClick={() => fileInputRef.current?.click()}>
                   <Icon name="file" />
                   <span className="sm:hidden">Choose a file</span>

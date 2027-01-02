@@ -211,7 +211,7 @@ export default function ViewSecretPage({
         <p className="flex gap-3">
           <Icon
             name={isDeleted ? 'trash' : 'link'}
-            className="mt-0.5 size-5 text-ok"
+            className="mt-0.5 size-5 text-accent"
           />
           <span>
             {isDeleted ? 'Deleted from the server.' : 'The link still works.'}{' '}

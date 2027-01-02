@@ -17,7 +17,7 @@ export function PasswordField({
   const [isShown, setIsShown] = useState(false);
 
   return (
-    <div className="flex h-12 rounded-md bg-control sm:w-101">
+    <div className="flex h-12 bg-control sm:w-101">
       <input
         id="password"
         type={isShown ? 'text' : 'password'}
@@ -28,13 +28,13 @@ export function PasswordField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
-        className="min-w-0 flex-1 rounded-md px-3.5 placeholder:text-dim"
+        className="min-w-0 flex-1 px-3.5 placeholder:text-dim"
       />
       <button
         type="button"
         aria-label={isShown ? 'Hide password' : 'Show password'}
         onClick={() => setIsShown(!isShown)}
-        className="flex w-12 cursor-pointer items-center justify-center rounded-md text-dim hover:text-foreground">
+        className="flex w-12 cursor-pointer items-center justify-center text-dim hover:text-foreground">
         <Icon name={isShown ? 'eyeOff' : 'eye'} />
       </button>
     </div>

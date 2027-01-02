@@ -19,7 +19,7 @@ export function Facts({
           <dt className="text-sm text-dim">{label}</dt>
           <dd className="mt-0.5">
             {value ?? (
-              <span className="my-1 block h-4 w-16 animate-pulse rounded-sm bg-control motion-reduce:animate-none" />
+              <span className="my-1 block h-4 w-16 animate-pulse bg-control motion-reduce:animate-none" />
             )}
           </dd>
         </div>

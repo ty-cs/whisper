@@ -456,3 +456,27 @@ test('How it works shows that the server never gets the key', async ({
     await expect(page.getByText('Never sent')).toBeHidden({ timeout: 1000 });
   }).toPass();
 });
+
+test.describe('Background', () => {
+  const wall = (page: Page) =>
+    page
+      .locator('canvas')
+      .first()
+      .evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+
+  test('the letters keep changing', async ({ page }) => {
+    await page.goto('/');
+    const before = await wall(page);
+    await expect.poll(() => wall(page)).not.toBe(before);
+  });
+
+  test('the letters stay still with reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => document.fonts.ready);
+    const before = await wall(page);
+    await page.waitForTimeout(500);
+    expect(await wall(page)).toBe(before);
+  });
+});

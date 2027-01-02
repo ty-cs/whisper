@@ -150,7 +150,7 @@ export function AnimatedTitle() {
 
       case 5: // Hush: a glow passes through the letters
         anime.animate(chars, {
-          color: ['#33333a', '#ffffff', '#ededf0'],
+          color: ['#173142', '#ffffff', '#eef8ff'],
           textShadow: [
             '0 0 0px rgba(255,255,255,0)',
             '0 0 8px rgba(255,255,255,0.55)',
@@ -195,7 +195,7 @@ export function AnimatedTitle() {
       <span
         ref={cursorRef}
         aria-hidden="true"
-        className="cursor relative ml-1 inline-block h-5 w-2.5 bg-foreground"
+        className="cursor relative ml-1 inline-block h-5 w-2.5 bg-accent"
       />
     </>
   );

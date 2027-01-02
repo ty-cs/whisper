@@ -44,7 +44,7 @@ export function EncryptedCard({
           {isBusy ? (
             <Spinner />
           ) : (
-            <Icon name="lock" className="size-4.5 text-ok" />
+            <Icon name="lock" className="size-4.5 text-accent" />
           )}
           <span role="status">{status}</span>
         </span>

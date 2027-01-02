@@ -1,15 +1,16 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #09090b;
-  --color-foreground: #ededf0;
-  --color-surface: #19191d;
-  --color-control: #29292f;
-  --color-selected: #666672;
-  --color-dim: #bcbcc6;
-  --color-faint: #878792;
-  --color-line: #4b4b54;
-  --color-ok: #8fd6a8;
+  --color-background: #04070c;
+  --color-foreground: #eef8ff;
+  --color-accent: #9fe8ff;
+  --color-surface: #08111a;
+  --color-control: #12222f;
+  --color-dim: #a9bfcd;
+  --color-faint: #5f9cb8;
+  --color-line: #33566b;
+  --color-wall: #173142;
+  --color-wall-lit: #7fd4f2;
   --color-danger: #fca5a5;
 }
 
@@ -30,13 +31,13 @@ body {
 }
 
 ::selection {
-  background-color: var(--color-foreground);
+  background-color: var(--color-accent);
   color: var(--color-background);
 }
 
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--color-foreground);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 }
@@ -58,8 +59,35 @@ body {
 }
 
 @layer components {
+  .wall {
+    /* Where the light is until a mouse moves it */
+    --light-x: 50%;
+    --light-y: 88%;
+    @apply pointer-events-none fixed inset-0 -z-10;
+  }
+
+  .wall canvas {
+    @apply absolute inset-0 size-full;
+  }
+
+  .wall-light {
+    mask-image: radial-gradient(
+      circle 260px at var(--light-x) var(--light-y),
+      black,
+      transparent
+    );
+  }
+
+  @media (width >= 40rem) {
+    .wall {
+      --light-x: 12%;
+      --light-y: 40%;
+    }
+  }
+
+  /* Solid enough to read on, with soft edges. On phones the wall shows below. */
   .page {
-    @apply mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-4 px-5 pt-5 pb-6 sm:pt-10;
+    @apply mx-auto flex w-full max-w-[720px] flex-col gap-4 bg-background/93 px-5 pt-5 pb-6 shadow-[0_0_24px_16px] shadow-background/93 sm:flex-1 sm:pt-10 sm:shadow-[0_0_40px_30px];
   }
 
   .page-title {
@@ -72,7 +100,21 @@ body {
 
   /* At most one on a screen, around what the screen is about */
   .card {
-    @apply rounded-lg border border-line bg-surface;
+    @apply relative border border-line bg-surface;
+  }
+
+  .card::before,
+  .card::after {
+    content: "";
+    @apply pointer-events-none absolute size-5 border-accent;
+  }
+
+  .card::before {
+    @apply -top-1.5 -left-1.5 border-t-2 border-l-2;
+  }
+
+  .card::after {
+    @apply -right-1.5 -bottom-1.5 border-r-2 border-b-2;
   }
 
   .card-bar {
@@ -85,16 +127,16 @@ body {
 
   /* A row of options, where one is selected */
   .choices {
-    @apply flex gap-0.5 rounded-md bg-control p-1;
+    @apply flex gap-0.5 bg-control p-1;
   }
 
   .choice {
-    @apply min-h-10 cursor-pointer rounded-sm whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-selected aria-pressed:text-white;
+    @apply min-h-10 cursor-pointer whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-accent aria-pressed:text-background;
   }
 
   /* The one solid action on a screen */
   .btn {
-    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 rounded-md bg-foreground px-6 text-center text-background hover:bg-white disabled:cursor-not-allowed disabled:bg-line disabled:text-dim;
+    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 bg-accent px-6 text-center text-background hover:bg-foreground disabled:cursor-not-allowed disabled:bg-line/60 disabled:text-dim;
   }
 
   .text-action {
