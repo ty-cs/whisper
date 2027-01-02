@@ -42,3 +42,12 @@ func TestInitialMaxViews(t *testing.T) {
 		})
 	}
 }
+
+func TestInitialExpiry(t *testing.T) {
+	for expiresIn, want := range map[string]string{"": "24h", "7d": "7d", "36h": "36h"} {
+		m := InitialModel(Options{ExpiresIn: expiresIn})
+		if got := m.expiryOptions[m.expiryIndex]; got != want {
+			t.Errorf("ExpiresIn %q: got %q, want %q", expiresIn, got, want)
+		}
+	}
+}

@@ -282,6 +282,47 @@ describe('@whisper/core app', () => {
         expect(res.status).toBe(400);
     });
 
+    const createWithExpiry = (expiresIn: string) =>
+        createApp(new MemoryStorage()).request('/api/secrets', {
+            method: 'POST',
+            body: JSON.stringify({ ciphertext: 'c', iv: 'iv', expiresIn }),
+            headers: { 'Content-Type': 'application/json' },
+        });
+
+    it.each([
+        ['5m', 300],
+        ['90m', 5400],
+        ['24h', 86400],
+        ['3d', 259200],
+        ['720h', 2592000],
+        ['30d', 2592000],
+    ])('should accept an expiry of %s', async (expiresIn, seconds) => {
+        const before = Math.floor(Date.now() / 1000);
+        const res = await createWithExpiry(expiresIn);
+        expect(res.status).toBe(201);
+        const { expiresAt } = (await res.json()) as CreateSecretResponse;
+        expect(expiresAt - before).toBeGreaterThanOrEqual(seconds);
+        expect(expiresAt - before).toBeLessThanOrEqual(seconds + 2);
+    });
+
+    it.each([
+        '4m',
+        '0h',
+        '31d',
+        '43201m',
+        '1.5h',
+        '-1d',
+        '300s',
+        '1w',
+        'h',
+        '5m ',
+    ])('should reject an expiry of "%s"', async (expiresIn) => {
+        const res = await createWithExpiry(expiresIn);
+        expect(res.status).toBe(400);
+        const { code } = (await res.json()) as { code: number };
+        expect(code).toBe(ErrorCode.INVALID_EXPIRY);
+    });
+
     it('should return metadata without using up a view', async () => {
         const app = createApp(new MemoryStorage());
         const createRes = await app.request('/api/secrets', {

@@ -1,166 +1,270 @@
 @import "tailwindcss";
 
-:root {
-  --background: #09090b;
-  --foreground: #e4e4e7;
-  --muted: #27272a;
-  --muted-fg: #71717a;
-  --border: #27272a;
-  --ease-brutal: cubic-bezier(0.86, 0, 0.07, 1);
+@theme {
+  --color-background: #08080a;
+  --color-foreground: #f1f1f3;
+  --color-accent: #ffffff;
+  --color-surface: #111114;
+  --color-control: #222227;
+  --color-dim: #bdbdc5;
+  --color-faint: #8c8c96;
+  --color-line: #4c4c55;
+  --color-wall: #1d1d21;
+  --color-wall-lit: #d4d4dc;
+  --color-ok: #4ade80;
+  --color-danger: #fca5a5;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--foreground);
-  --animate-fade-in-up: fade-in-up 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
-
-  @keyframes fade-in-up {
-    0% {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
+  --font-mono:
+    var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-mono);
-  overflow-x: hidden;
+  /* Secrets have to be shown character by character. */
+  font-variant-ligatures: none;
+  color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+  scrollbar-color: var(--color-line) var(--color-background);
+}
+
 ::selection {
-  background-color: var(--foreground);
-  color: #050505;
+  background-color: var(--color-accent);
+  color: var(--color-background);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Registered so that they can be animated */
+@property --light-x {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+@property --light-y {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+@property --pulse {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: -300px;
+}
+
+@keyframes pulse-wall {
+  to {
+    --pulse: 130vmax;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes online {
+  50% {
+    opacity: 1;
+  }
 }
 
 @keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
   50% {
     opacity: 0;
   }
 }
 
-.animate-blink {
-  animation: blink 0.8s ease-in-out infinite;
+.cursor {
+  animation: blink 1.1s steps(1) infinite;
 }
 
-.delay-100 {
+/* Only opacity moves, which costs almost no CPU */
+.online-dot::after {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: 0 0 10px 1px var(--color-ok);
+  opacity: 0;
+  animation: online 2.4s ease-in-out infinite;
+}
+
+.page-enter > * {
+  animation: enter 350ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.page-enter > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.page-enter > :nth-child(n + 3) {
   animation-delay: 100ms;
 }
 
-.delay-200 {
-  animation-delay: 200ms;
+@media (prefers-reduced-motion: reduce) {
+  .cursor,
+  .online-dot::after,
+  .page-enter > * {
+    animation: none;
+  }
 }
 
-.delay-300 {
-  animation-delay: 300ms;
-}
-
-.delay-400 {
-  animation-delay: 400ms;
-}
-
-.delay-500 {
-  animation-delay: 500ms;
-}
-
-@layer utilities {
-  .term-card {
-    @apply border border-(--border) p-4 sm:p-8 bg-transparent relative rounded-none;
+@layer components {
+  .masked {
+    font-family: var(--font-dots);
   }
 
-  .term-card::after {
+  .wall {
+    /* Where the light is until a mouse moves it */
+    --light-x: 50%;
+    --light-y: 88%;
+    transition:
+      --light-x 500ms ease-out,
+      --light-y 500ms ease-out;
+    @apply pointer-events-none fixed inset-0 -z-10;
+  }
+
+  /* A ring of light that runs outward when a secret is locked or opened */
+  .wall[data-pulse] {
+    animation: pulse-wall 1400ms cubic-bezier(0.3, 0.1, 0.5, 1);
+  }
+
+  .wall canvas {
+    @apply absolute inset-0 size-full;
+  }
+
+  .wall-light {
+    @apply opacity-30 transition-opacity duration-300;
+    mask-image:
+      radial-gradient(
+        circle 260px at var(--light-x) var(--light-y),
+        black,
+        transparent
+      ),
+      radial-gradient(
+        circle at 50% 45%,
+        transparent calc(var(--pulse) - 240px),
+        black var(--pulse),
+        transparent calc(var(--pulse) + 40px)
+      );
+  }
+
+  .wall[data-pulse] .wall-light {
+    @apply opacity-70;
+  }
+
+  @media (width >= 40rem) {
+    .wall {
+      --light-x: 12%;
+      --light-y: 40%;
+    }
+  }
+
+  /* Solid enough to read on, with soft edges. The wall shows around it. */
+  .page {
+    @apply mx-auto flex w-full max-w-[720px] flex-col gap-4 bg-background/93 px-5 pt-5 pb-6 shadow-[0_0_24px_16px] shadow-background/93 sm:pt-[clamp(2.5rem,(100vh-56rem)/3,12rem)] sm:shadow-[0_0_40px_30px];
+  }
+
+  .page-title {
+    @apply text-2xl leading-8 outline-none sm:text-[1.75rem] sm:leading-9;
+  }
+
+  .page-lead {
+    @apply mt-1.5 text-pretty text-dim sm:mb-2;
+  }
+
+  /* At most one on a screen, around what the screen is about */
+  .card {
+    @apply relative border border-line bg-surface transition-colors has-[textarea:focus]:border-accent;
+  }
+
+  .card::before,
+  .card::after {
     content: "";
-    @apply absolute top-0 left-0 w-full h-0.5 bg-(--foreground) opacity-50;
+    @apply pointer-events-none absolute size-5 border-accent transition-[width,height] duration-200;
   }
 
-  /* term-btn is outline by default, filled on hover */
-  .term-btn {
-    @apply flex items-center justify-center gap-2 bg-transparent text-(--foreground) border border-(--border) font-bold px-4 py-2 hover:bg-(--foreground) hover:text-[#050505] transition-all duration-100 ease-in-out uppercase font-mono tracking-widest active:scale-[0.99] rounded-none disabled:opacity-30;
+  .card::before {
+    @apply -top-1.5 -left-1.5 border-t-2 border-l-2;
   }
 
-  .term-btn-primary {
-    @apply flex items-center justify-center gap-2 bg-(--foreground) text-[#050505] border border-(--border) font-bold px-4 py-2 hover:bg-transparent hover:text-(--foreground) transition-all duration-100 ease-in-out uppercase font-mono tracking-widest rounded-none disabled:opacity-30;
+  .card::after {
+    @apply -right-1.5 -bottom-1.5 border-r-2 border-b-2;
   }
 
-  .term-btn-primary:not(:hover) {
-    text-shadow: none;
+  .section-title {
+    @apply border-b border-line pb-3 text-sm text-dim;
   }
 
-  .term-input {
-    @apply bg-transparent text-(--foreground) border border-transparent border-b-(--border) px-2 py-2 w-full outline-none focus:border-(--foreground) focus:bg-(--muted)/40 hover:bg-(--muted)/20 transition-all duration-100 ease-in-out font-mono appearance-none;
+  /* Opens smoothly where the browser can, and at once where it can't */
+  .question {
+    interpolate-size: allow-keywords;
+    @apply border-b border-line/60;
   }
 
-  .term-input::placeholder {
-    color: var(--muted-fg);
-    opacity: 0.5;
-  }
-}
-
-/* View Transitions */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.4s;
-  animation-timing-function: var(--ease-brutal);
-}
-
-::view-transition-old(root) {
-  animation-name: slide-out;
-}
-
-::view-transition-new(root) {
-  animation-name: slide-in;
-}
-
-@keyframes slide-out {
-  from {
-    opacity: 1;
-    transform: scale(1) translate(0, 0) rotate(0deg);
+  .question::details-content {
+    height: 0;
+    overflow: hidden;
+    transition:
+      height 200ms ease,
+      content-visibility 200ms allow-discrete;
   }
 
-  to {
-    opacity: 0;
-    transform: scale(0.9) translate(-50px, -50px) rotate(-2deg);
-  }
-}
-
-@keyframes slide-in {
-  from {
-    opacity: 0;
-    transform: scale(1.1) translate(50px, 50px) rotate(2deg);
+  .question[open]::details-content {
+    height: auto;
   }
 
-  to {
-    opacity: 1;
-    transform: scale(1) translate(0, 0) rotate(0deg);
-  }
-}
-
-.animate-pop-in {
-  animation: pop-in 0.4s var(--ease-brutal) forwards;
-}
-
-@keyframes pop-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.8) translateY(20px);
+  @media (prefers-reduced-motion: reduce) {
+    .question::details-content {
+      transition: none;
+    }
   }
 
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+  .card:has(textarea:focus)::before,
+  .card:has(textarea:focus)::after {
+    @apply size-9;
+  }
+
+  .card-bar {
+    @apply flex min-h-11 items-center justify-between gap-4 border-line px-4 text-sm text-dim;
+  }
+
+  .setting-label {
+    @apply text-sm text-dim sm:text-base;
+  }
+
+  /* A row of options, where one is selected */
+  .choices {
+    @apply flex gap-0.5 bg-control p-1;
+  }
+
+  .choice {
+    @apply min-h-10 cursor-pointer whitespace-nowrap text-dim transition-colors hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-accent aria-pressed:text-background;
+  }
+
+  /* The one solid action on a screen */
+  .btn {
+    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 bg-accent px-6 text-center text-background shadow-[0_0_32px] shadow-accent/20 transition-[background-color,box-shadow,transform] hover:bg-foreground hover:shadow-accent/40 active:translate-y-px disabled:cursor-not-allowed disabled:translate-y-0 disabled:bg-line/60 disabled:text-dim disabled:shadow-none;
+  }
+
+  .text-action {
+    @apply flex min-h-12 cursor-pointer items-center gap-2.5 whitespace-nowrap text-dim transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60;
   }
 }

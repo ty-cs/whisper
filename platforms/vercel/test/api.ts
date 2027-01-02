@@ -98,8 +98,8 @@ await suite('Create secret', async () => {
         assert(res.status === 400, `expected 400, got ${res.status}`);
     });
 
-    await test('POST /api/secrets accepts all valid expiresIn values', async () => {
-        for (const expiresIn of ['5m', '1h', '24h', '7d', '30d']) {
+    await test('POST /api/secrets accepts valid expiresIn values', async () => {
+        for (const expiresIn of ['5m', '1h', '36h', '3d', '30d']) {
             const res = await post('/api/secrets', { ...FIXTURE, expiresIn });
             assert(
                 res.status === 201,

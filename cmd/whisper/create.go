@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/ty-cs/whisper/internal/api"
@@ -58,7 +60,7 @@ take precedence over stdin. Prints only the URL when output is not a terminal.`,
 	cmd.Flags().StringVarP(&server, "server", "s", "", "API server URL")
 	cmd.Flags().StringVarP(&text, "text", "t", "", "Secret text (skips TUI input)")
 	cmd.Flags().StringVarP(&file, "file", "f", "", "Read secret from file (skips TUI input)")
-	cmd.Flags().StringVarP(&expires, "expires", "e", "24h", "Expiry time (5m, 1h, 24h, 7d, 30d)")
+	cmd.Flags().StringVarP(&expires, "expires", "e", "24h", "Expiry time, from 5m to 30d (such as 90m, 36h or 3d)")
 	cmd.Flags().BoolVar(&burn, "burn", false, "Burn after reading (deleted after first view)")
 	cmd.Flags().IntVarP(&maxViews, "max-views", "m", 0, "Max view count (0=unlimited; >1 disables --burn)")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Output only the URL (no TUI)")
@@ -68,22 +70,31 @@ take precedence over stdin. Prints only the URL when output is not a terminal.`,
 	return cmd
 }
 
+var expiryPattern = regexp.MustCompile(`^(\d{1,5})([mhd])$`)
+
+// isValidExpiry mirrors the server's rule: a number and m, h or d, from 5
+// minutes to 30 days.
+func isValidExpiry(expires string) bool {
+	match := expiryPattern.FindStringSubmatch(expires)
+	if match == nil {
+		return false
+	}
+	amount, err := strconv.Atoi(match[1])
+	if err != nil {
+		return false
+	}
+	minutes := amount * map[string]int{"m": 1, "h": 60, "d": 24 * 60}[match[2]]
+	return minutes >= 5 && minutes <= 30*24*60
+}
+
 func runCreate(cmd *cobra.Command, server, text, file, expires string, burn bool, maxViews int, quiet, jsonOutput bool, password string) error {
 	if quiet && jsonOutput {
 		return fmt.Errorf("--quiet and --json are mutually exclusive")
 	}
 
 	// Validate --expires
-	validExpiries := []string{"5m", "1h", "24h", "7d", "30d"}
-	validExpiry := false
-	for _, v := range validExpiries {
-		if v == expires {
-			validExpiry = true
-			break
-		}
-	}
-	if !validExpiry {
-		return fmt.Errorf("invalid --expires value %q; must be one of: 5m, 1h, 24h, 7d, 30d", expires)
+	if !isValidExpiry(expires) {
+		return fmt.Errorf("invalid --expires value %q; use a number and m, h or d, from 5m to 30d", expires)
 	}
 
 	if maxViews < 0 || maxViews > 10000 {

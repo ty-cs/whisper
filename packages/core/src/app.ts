@@ -18,7 +18,7 @@ import type {
 } from './api-types';
 import { ErrorCode } from './errors';
 import {
-    EXPIRY_OPTIONS,
+    isValidExpiry,
     parseDuration,
     type SecretRecord,
     type StorageAdapter,
@@ -157,15 +157,11 @@ export function createApp(
 
             // Validate expiry
             const expiresIn = body.expiresIn || '24h';
-            if (
-                !EXPIRY_OPTIONS.includes(
-                    expiresIn as (typeof EXPIRY_OPTIONS)[number],
-                )
-            ) {
+            if (!isValidExpiry(expiresIn)) {
                 return c.json(
                     {
                         code: ErrorCode.INVALID_EXPIRY,
-                        error: `Invalid expiresIn. Must be one of: ${EXPIRY_OPTIONS.join(', ')}`,
+                        error: 'Invalid expiresIn. Use a number and m, h or d, from 5m to 30d.',
                     } satisfies ApiErrorResponse,
                     400,
                 );

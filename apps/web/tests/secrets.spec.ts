@@ -1,133 +1,131 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Page, test } from '@playwright/test';
 
 // ─── Helper ──────────────────────────────────────────────────────────────────
+
+const VIEWS = { 1: 'Once', 5: '5 times', 10: '10 times', 0: 'No limit' };
+const LIFETIMES = {
+  '5m': '5 minutes',
+  '1h': '1 hour',
+  '24h': '24 hours',
+  '7d': '7 days',
+  '30d': '30 days',
+};
 
 interface SecretOptions {
   text: string;
   password?: string;
-  burnAfterReading?: boolean;
-  maxViews?: number;
-  expiresIn?: '5m' | '1h' | '24h' | '7d' | '30d';
+  maxViews?: keyof typeof VIEWS;
+  expiresIn?: keyof typeof LIFETIMES;
 }
 
-/**
- * Fills and submits the create-secret form, then returns the shareable URL
- * by reading it directly from the displayed URL div on the success page.
- */
+const submitButton = (page: Page) =>
+  page.getByRole('button', { name: 'Encrypt and get link' });
+const openButton = (page: Page) =>
+  page.getByRole('button', { name: /Open it/ });
+const choice = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true });
+const heading = (page: Page, name: string) =>
+  page.getByRole('heading', { name, exact: true });
+
+async function fillSecret(page: Page, text: string) {
+  await page.goto('/');
+  // Text filled before React hydrates is ignored, so retry until it registers.
+  await expect(async () => {
+    await page.locator('#text').fill('');
+    await page.locator('#text').fill(text);
+    await expect(submitButton(page)).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+}
+
+/** Creates a secret through the form and returns its link. */
 async function createSecretAndGetUrl(
   page: Page,
   opts: SecretOptions,
 ): Promise<string> {
-  await page.goto('/');
-  // Click before fill ensures React's onChange fires reliably in all browsers (esp. WebKit).
-  await page.locator('#text').click();
-  await page.locator('#text').fill(opts.text);
+  await fillSecret(page, opts.text);
+  if (opts.expiresIn) await choice(page, LIFETIMES[opts.expiresIn]).click();
+  if (opts.maxViews !== undefined)
+    await choice(page, VIEWS[opts.maxViews]).click();
+  if (opts.password)
+    await page.getByLabel('Password', { exact: true }).fill(opts.password);
 
-  if (opts.expiresIn) {
-    await page.locator('#expiresIn').selectOption(opts.expiresIn);
-  }
+  await submitButton(page).click();
+  await expect(heading(page, 'Your link is ready')).toBeVisible();
 
-  if (opts.burnAfterReading) {
-    await page.getByRole('button', { name: /BURN_AFTER_READING/ }).click();
-  } else if (opts.maxViews !== undefined && opts.maxViews > 0) {
-    await page.locator('#maxViews').fill(String(opts.maxViews));
-  }
-
-  if (opts.password) {
-    await page.locator('#password').fill(opts.password);
-  }
-
-  await page.getByRole('button', { name: /ENCRYPT/ }).click();
-  await expect(page.getByText('ENCRYPTION SUCCESSFUL')).toBeVisible();
-
-  // Read URL from the DOM — the share URL is rendered in a div on the success page.
   const shareUrl = await page.getByTestId('share-url').textContent();
   return shareUrl?.trim() ?? '';
+}
+
+async function openSecret(page: Page, shareUrl: string) {
+  await page.goto(shareUrl);
+  await openButton(page).click();
+}
+
+/** Visits in a fresh context, as a different person would. */
+async function expectGone(browser: Browser, shareUrl: string) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(shareUrl);
+  await expect(heading(page, 'This secret is gone')).toBeVisible();
+  await context.close();
 }
 
 // ─── Form: create page ────────────────────────────────────────────────────────
 
 test.describe('Create secret form', () => {
-  test('renders form fields with correct defaults', async ({ page }) => {
+  test('starts with opens once, 24 hours and no password', async ({ page }) => {
     await page.goto('/');
 
     await expect(page.locator('#text')).toBeVisible();
-    await expect(page.locator('#expiresIn')).toHaveValue('24h');
-    await expect(page.locator('#maxViews')).toHaveValue('0');
-    await expect(page.locator('#password')).toBeVisible();
+    await expect(choice(page, 'Once')).toHaveAttribute('aria-pressed', 'true');
+    await expect(choice(page, '24 hours')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+    await expect(submitButton(page)).toBeDisabled();
   });
 
-  test('ENCRYPT button is disabled when textarea is empty', async ({
-    page,
-  }) => {
+  test('choosing an option deselects the others', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /ENCRYPT/ })).toBeDisabled();
-  });
-
-  test('ENCRYPT button enables once text is entered', async ({ page }) => {
-    await page.goto('/');
-    // Text filled before React hydrates is ignored, so retry until it registers.
     await expect(async () => {
-      await page.locator('#text').fill('');
-      await page.locator('#text').fill('hello');
-      await expect(page.getByRole('button', { name: /ENCRYPT/ })).toBeEnabled({
-        timeout: 1000,
-      });
+      await choice(page, '5 times').click();
+      await expect(choice(page, '5 times')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+        { timeout: 1000 },
+      );
     }).toPass();
+    await expect(choice(page, 'Once')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText('--max-views 5')).toBeVisible();
   });
 
-  test('burn-after-reading toggle locks maxViews to 1', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: /BURN_AFTER_READING/ }).click();
-
-    await expect(page.locator('#maxViews')).toHaveValue('1');
-    await expect(page.locator('#maxViews')).toBeDisabled();
-  });
-
-  test('toggling burn-after-reading off resets maxViews to 0', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: /BURN_AFTER_READING/ }).click();
-    await page.getByRole('button', { name: /BURN_AFTER_READING/ }).click();
-
-    await expect(page.locator('#maxViews')).toHaveValue('0');
-    await expect(page.locator('#maxViews')).toBeEnabled();
-  });
-
-  test('all expiry options are available', async ({ page }) => {
-    await page.goto('/');
-    const select = page.locator('#expiresIn');
-
-    await expect(select.locator('option[value="5m"]')).toHaveCount(1);
-    await expect(select.locator('option[value="1h"]')).toHaveCount(1);
-    await expect(select.locator('option[value="24h"]')).toHaveCount(1);
-    await expect(select.locator('option[value="7d"]')).toHaveCount(1);
-    await expect(select.locator('option[value="30d"]')).toHaveCount(1);
+  test('Ctrl+Enter submits', async ({ page }) => {
+    await fillSecret(page, 'keyboard');
+    await page.locator('#text').press('Control+Enter');
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
   });
 });
 
 // ─── Happy path: plain secret ─────────────────────────────────────────────────
 
 test.describe('Plain secret lifecycle', () => {
-  test('create → view → read decrypted content', async ({ page }) => {
-    const secretText = `my-plain-secret-${Date.now()}`;
-    const shareUrl = await createSecretAndGetUrl(page, { text: secretText });
-
+  test('create → open → read', async ({ page }) => {
+    const text = `my-plain-secret-${Date.now()}\n  second line`;
+    const shareUrl = await createSecretAndGetUrl(page, { text, maxViews: 0 });
     expect(shareUrl).toMatch(/\/s\/[\w-]+#/);
 
-    await page.goto(shareUrl);
-    await expect(page.getByText('DECRYPTED')).toBeVisible();
-    await expect(page.locator('textarea[readonly]')).toHaveValue(secretText);
+    await openSecret(page, shareUrl);
+    await expect(page.getByText('The link still works.')).toBeVisible();
+    await expect(page.getByTestId('secret-text')).toBeVisible();
+    expect(await page.getByTestId('secret-text').textContent()).toBe(text);
   });
 
-  test('copy contents copies plaintext to clipboard', async ({ page }) => {
-    const secretText = `copy-test-${Date.now()}`;
-    const shareUrl = await createSecretAndGetUrl(page, { text: secretText });
-
-    await page.goto(shareUrl);
-    await expect(page.locator('textarea[readonly]')).toBeVisible();
+  test('copy puts the plaintext on the clipboard', async ({ page }) => {
+    const text = `copy-test-${Date.now()}`;
+    await openSecret(page, await createSecretAndGetUrl(page, { text }));
+    await expect(page.getByTestId('secret-text')).toBeVisible();
 
     // Intercept clipboard.writeText to capture the value without needing clipboard permissions.
     // Works in all browsers (Chromium, Firefox, WebKit).
@@ -138,218 +136,268 @@ test.describe('Plain secret lifecycle', () => {
       };
     });
 
-    await page.getByRole('button', { name: /COPY_CONTENTS/ }).click();
+    await page.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
 
     const copied = await page.evaluate(
       () => (window as unknown as Record<string, unknown>).__clipboardData,
     );
-    expect(copied).toBe(secretText);
+    expect(copied).toBe(text);
   });
 
-  test('destroy secret redirects to home', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `to-be-destroyed-${Date.now()}`,
-    });
-
-    await page.goto(shareUrl);
-    await expect(page.locator('textarea[readonly]')).toBeVisible();
-
-    await page.getByRole('button', { name: /DESTROY_AND_LEAVE/ }).click();
-    await expect(page).toHaveURL('/');
-  });
-
-  test('viewing a destroyed secret shows ACCESS DENIED', async ({
+  test('the reader can delete a secret that has views left', async ({
     page,
     browser,
   }) => {
     const shareUrl = await createSecretAndGetUrl(page, {
-      text: `destroy-then-view-${Date.now()}`,
+      text: 'reader deletes',
+      maxViews: 0,
     });
-
-    // First visit: view and destroy
-    await page.goto(shareUrl);
-    await expect(page.locator('textarea[readonly]')).toBeVisible();
-    await page.getByRole('button', { name: /DESTROY_AND_LEAVE/ }).click();
+    await openSecret(page, shareUrl);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page).toHaveURL('/');
-
-    // Second visit in a fresh context — avoids TanStack Query cache.
-    const ctx2 = await browser.newContext();
-    const page2 = await ctx2.newPage();
-    await page2.goto(shareUrl);
-    await expect(page2.getByText('FATAL: ACCESS DENIED')).toBeVisible();
-    await ctx2.close();
+    await expectGone(browser, shareUrl);
   });
 
-  test('create another resets the form', async ({ page }) => {
-    await createSecretAndGetUrl(page, { text: `reset-test-${Date.now()}` });
+  test('the sender can delete a secret they just made', async ({
+    page,
+    browser,
+  }) => {
+    const shareUrl = await createSecretAndGetUrl(page, {
+      text: 'sender deletes',
+    });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.locator('#text')).toBeVisible();
+    await expectGone(browser, shareUrl);
+  });
 
-    await page.getByRole('button', { name: /NEW_SECRET/ }).click();
+  test('new secret starts with an empty form', async ({ page }) => {
+    await createSecretAndGetUrl(page, { text: 'reset', password: 'abc' });
+    await page.getByRole('button', { name: 'New secret' }).click();
 
     await expect(page.locator('#text')).toHaveValue('');
-    await expect(page.locator('#password')).toHaveValue('');
-    await expect(page.getByText('ENCRYPTION SUCCESSFUL')).not.toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+  });
+});
+
+// ─── Asking before opening ────────────────────────────────────────────────────
+
+test.describe('Asking before opening', () => {
+  test('visiting a link uses up no view', async ({ page }) => {
+    const text = `ask-first-${Date.now()}`;
+    const shareUrl = await createSecretAndGetUrl(page, { text });
+
+    await page.goto(shareUrl);
+    await expect(page.getByText(/You can open it once/)).toBeVisible();
+
+    await page.reload();
+    await openButton(page).click();
+    await expect(page.getByTestId('secret-text')).toHaveText(text);
+  });
+
+  test('a link without its key uses up no view', async ({ page }) => {
+    const shareUrl = await createSecretAndGetUrl(page, { text: 'whole link' });
+    for (const cut of [shareUrl.split('#')[0], shareUrl.slice(0, -6)]) {
+      await page.goto('/');
+      await page.goto(cut);
+      await expect(heading(page, 'This link is incomplete')).toBeVisible();
+    }
+
+    await page.goto('/');
+    await openSecret(page, shareUrl);
+    await expect(page.getByTestId('secret-text')).toHaveText('whole link');
+  });
+});
+
+// ─── Waiting ──────────────────────────────────────────────────────────────────
+
+test.describe('Waiting', () => {
+  test('shows progress while looking for and opening a secret', async ({
+    page,
+  }) => {
+    const shareUrl = await createSecretAndGetUrl(page, { text: 'slow' });
+    const hold = async (pattern: string | RegExp) => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(pattern, async (route) => {
+        await released;
+        await route.continue();
+      });
+      return release;
+    };
+    const releaseMeta = await hold('**/meta');
+    const releaseSecret = await hold(/\/api\/secrets\/[\w-]+$/);
+
+    await page.goto(shareUrl);
+    await expect(heading(page, 'Looking for your secret')).toBeVisible();
+    await expect(openButton(page)).toBeDisabled();
+    releaseMeta();
+
+    await openButton(page).click();
+    await expect(page.getByRole('button', { name: 'Opening' })).toBeDisabled();
+    await expect(page.getByRole('status')).toHaveText('Getting the secret');
+    await expect(page.getByText('You can open it once.')).toBeVisible();
+    releaseSecret();
+
+    await expect(page.getByTestId('secret-text')).toHaveText('slow');
   });
 });
 
 // ─── Password-protected secrets ───────────────────────────────────────────────
 
 test.describe('Password-protected secret lifecycle', () => {
-  test('create → view with correct password → decrypted', async ({ page }) => {
-    const secretText = `password-secret-${Date.now()}`;
-    const password = 'hunter2';
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: secretText,
-      password,
-    });
-
-    await page.goto(shareUrl);
-    await expect(page.getByText('SECURE_VAULT_FOUND')).toBeVisible();
-
-    await page.locator('input[placeholder="********"]').fill(password);
-    await page.getByRole('button', { name: /UNLOCK_VAULT/ }).click();
-
-    await expect(page.getByText('DECRYPTED')).toBeVisible();
-    await expect(page.locator('textarea[readonly]')).toHaveValue(secretText);
-  });
-
-  test('wrong password shows FATAL error', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `wrong-pw-test-${Date.now()}`,
-      password: 'correct-horse',
-    });
-
-    await page.goto(shareUrl);
-    await expect(page.getByText('SECURE_VAULT_FOUND')).toBeVisible();
-
-    await page.locator('input[placeholder="********"]').fill('wrong-password');
-    await page.getByRole('button', { name: /UNLOCK_VAULT/ }).click();
-
-    await expect(page.locator('text=/FATAL:/').first()).toBeVisible();
-  });
-
-  test('error clears when password input changes', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `clear-error-test-${Date.now()}`,
-      password: 'secret123',
-    });
-
-    await page.goto(shareUrl);
-    const pwInput = page.locator('input[placeholder="********"]');
-    await pwInput.fill('wrongpass');
-    await page.getByRole('button', { name: /UNLOCK_VAULT/ }).click();
-
-    await expect(page.locator('text=/FATAL:/').first()).toBeVisible();
-
-    // Typing into the password field should clear the error
-    await pwInput.fill('');
-    await expect(page.locator('text=/FATAL:/').first()).not.toBeVisible();
-  });
-
-  test('UNLOCK_VAULT button disabled when password is empty', async ({
+  test('a wrong password can be corrected, even if it opens once', async ({
     page,
   }) => {
+    const text = `password-secret-${Date.now()}`;
     const shareUrl = await createSecretAndGetUrl(page, {
-      text: `unlock-disabled-${Date.now()}`,
-      password: 'somepass',
+      text,
+      password: 'hunter2',
     });
 
     await page.goto(shareUrl);
-    await expect(page.getByText('SECURE_VAULT_FOUND')).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: /UNLOCK_VAULT/ }),
-    ).toBeDisabled();
+    await expect(openButton(page)).toBeDisabled();
+
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
+    await openButton(page).click();
+    await expect(page.getByText(/Wrong password/)).toBeVisible();
+
+    await page.getByLabel('Password', { exact: true }).fill('hunter2');
+    await expect(page.getByText(/Wrong password/)).not.toBeVisible();
+    await openButton(page).click();
+    await expect(page.getByTestId('secret-text')).toHaveText(text);
+  });
+
+  test('reconnecting after a wrong password still allows another try', async ({
+    page,
+    context,
+  }) => {
+    const shareUrl = await createSecretAndGetUrl(page, {
+      text: 'still here',
+      password: 'hunter2',
+    });
+    await page.goto(shareUrl);
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
+    await openButton(page).click();
+    await expect(page.getByText(/Wrong password/)).toBeVisible();
+
+    // The server copy is gone by now, so asking it again must not matter.
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await page.waitForTimeout(1000);
+
+    await page.getByLabel('Password', { exact: true }).fill('hunter2');
+    await openButton(page).click();
+    await expect(page.getByTestId('secret-text')).toHaveText('still here');
   });
 });
 
-// ─── Burn after reading ───────────────────────────────────────────────────────
+// ─── View limits ──────────────────────────────────────────────────────────────
 
-test.describe('Burn after reading', () => {
-  test('DESTROYED badge visible on first view', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `burn-me-${Date.now()}`,
-      burnAfterReading: true,
-    });
-
-    await page.goto(shareUrl);
-    await expect(page.getByText('DECRYPTED')).toBeVisible();
-    await expect(page.getByText('DESTROYED', { exact: true })).toBeVisible();
-  });
-
-  test('secret is inaccessible after first view', async ({ page, browser }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `burn-once-${Date.now()}`,
-      burnAfterReading: true,
-    });
-
-    // First view
-    await page.goto(shareUrl);
-    await expect(page.locator('textarea[readonly]')).toBeVisible();
-
-    // Second visit in a fresh context — avoids TanStack Query cache from the first view.
-    const ctx2 = await browser.newContext();
-    const page2 = await ctx2.newPage();
-    await page2.goto(shareUrl);
-    await expect(page2.getByText('FATAL: ACCESS DENIED')).toBeVisible();
-    await ctx2.close();
-  });
-});
-
-// ─── Max views ────────────────────────────────────────────────────────────────
-
-test.describe('Max views', () => {
-  test('DESTROYED badge shown when view count reaches max', async ({
-    page,
-  }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `max-views-test-${Date.now()}`,
-      maxViews: 1,
-    });
-
-    await page.goto(shareUrl);
-    await expect(page.getByText('DECRYPTED')).toBeVisible();
-    await expect(page.getByText('DESTROYED', { exact: true })).toBeVisible();
-  });
-
-  test('secret is inaccessible after max views exceeded', async ({
+test.describe('View limits', () => {
+  test('a secret that opens once is gone afterwards', async ({
     page,
     browser,
   }) => {
+    const shareUrl = await createSecretAndGetUrl(page, { text: 'once' });
+    await openSecret(page, shareUrl);
+    await expect(page.getByText('Deleted from the server.')).toBeVisible();
+    await expectGone(browser, shareUrl);
+  });
+
+  test('a secret with five views counts them down', async ({ page }) => {
     const shareUrl = await createSecretAndGetUrl(page, {
-      text: `max-views-access-${Date.now()}`,
-      maxViews: 1,
+      text: 'five',
+      maxViews: 5,
     });
-
-    // First view (consumes the only allowed view)
     await page.goto(shareUrl);
-    await expect(page.locator('textarea[readonly]')).toBeVisible();
-
-    // Second visit in a fresh context — avoids TanStack Query cache from the first view.
-    const ctx2 = await browser.newContext();
-    const page2 = await ctx2.newPage();
-    await page2.goto(shareUrl);
-    await expect(page2.getByText('FATAL: ACCESS DENIED')).toBeVisible();
-    await ctx2.close();
+    await expect(page.getByText('5 times', { exact: true })).toBeVisible();
+    await openButton(page).click();
+    await expect(page.getByText('The link still works.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('4 times', { exact: true })).toBeVisible();
   });
 });
 
 // ─── Expiry ───────────────────────────────────────────────────────────────────
 
 test.describe('Expiry options', () => {
+  const shown = {
+    '5m': /^(5|4) minutes$/,
+    '1h': /^(1 hour|59 minutes)$/,
+    '24h': /^(1 day|23 hours)$/,
+    '7d': /^(7|6) days$/,
+    '30d': /^(30|29) days$/,
+  };
   for (const value of ['5m', '1h', '24h', '7d', '30d'] as const) {
-    test(`creates a secret with expiry ${value} and it is viewable`, async ({
+    test(`a secret with expiry ${value} says when it expires`, async ({
       page,
     }) => {
-      const secretText = `expiry-${value}-${Date.now()}`;
       const shareUrl = await createSecretAndGetUrl(page, {
-        text: secretText,
+        text: value,
         expiresIn: value,
       });
-
       await page.goto(shareUrl);
-      await expect(page.getByText('DECRYPTED')).toBeVisible();
-      await expect(page.locator('textarea[readonly]')).toHaveValue(secretText);
+      await expect(page.getByText(shown[value])).toBeVisible();
+      await openButton(page).click();
+      await expect(page.getByTestId('secret-text')).toHaveText(value);
     });
   }
+});
+
+test.describe('Custom limits', () => {
+  test('a secret takes its own number of opens and expiry', async ({
+    page,
+  }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    await page.getByLabel('Number of opens').fill('2');
+    await choice(page, 'Custom expires').click();
+    await page.getByLabel('Time until it expires').fill('90');
+    await page.getByLabel('Unit of time').selectOption('min');
+    await expect(
+      page.getByText('whisper create --max-views 2 --expires 90m'),
+    ).toBeVisible();
+    await submitButton(page).click();
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
+    await expect(page.getByText('90 minutes', { exact: true })).toBeVisible();
+
+    const shareUrl = await page.getByTestId('share-url').textContent();
+    await page.goto(shareUrl ?? '');
+    await expect(page.getByText('2 times', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 hour', { exact: true })).toBeVisible();
+  });
+
+  test('one custom open means once', async ({ page }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    await page.getByLabel('Number of opens').fill('1');
+    await expect(page.getByText('Opens once, then')).toBeVisible();
+    await submitButton(page).click();
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
+  });
+
+  test('limits the server would refuse are blocked', async ({ page }) => {
+    await fillSecret(page, 'custom');
+    await choice(page, 'Custom opens').click();
+    for (const amount of ['', '0', '10001']) {
+      await page.getByLabel('Number of opens').fill(amount);
+      await expect(page.getByText('from 1 to 10,000 opens')).toBeVisible();
+      await expect(submitButton(page)).toBeDisabled();
+    }
+    // Going back to a preset clears the problem.
+    await choice(page, 'Once').click();
+    await expect(submitButton(page)).toBeEnabled();
+
+    await choice(page, 'Custom expires').click();
+    await page.getByLabel('Time until it expires').fill('31');
+    await expect(page.getByText('from 5 minutes to 30 days')).toBeVisible();
+    await expect(submitButton(page)).toBeDisabled();
+    await page.getByLabel('Unit of time').selectOption('hours');
+    await expect(submitButton(page)).toBeEnabled();
+  });
 });
 
 // ─── File secrets ─────────────────────────────────────────────────────────────
@@ -357,15 +405,24 @@ test.describe('Expiry options', () => {
 test.describe('File secrets', () => {
   async function chooseFile(page: Page, name: string, buffer: Buffer) {
     await page.goto('/');
+    // A file chosen before React hydrates is ignored, so retry until it registers.
     await expect(async () => {
-      await page.getByRole('button', { name: '[ FILE ]' }).click();
-      await expect(page.locator('#file-input')).toBeAttached({ timeout: 1000 });
+      await page
+        .locator('#file-input')
+        .setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+      await expect(
+        page.getByText(name).or(page.getByText(/too big/)),
+      ).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await page
-      .locator('#file-input')
-      .setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
-    await page.getByRole('button', { name: /ENCRYPT/ }).click();
   }
+
+  test('text is kept while choosing a file', async ({ page }) => {
+    await fillSecret(page, 'kept');
+    await choice(page, 'File').click();
+    await expect(submitButton(page)).toBeDisabled();
+    await choice(page, 'Text').click();
+    await expect(page.locator('#text')).toHaveValue('kept');
+  });
 
   test('largest allowed file uploads and downloads unchanged', async ({
     page,
@@ -375,15 +432,16 @@ test.describe('File secrets', () => {
       (r) => r.method() === 'POST' && r.url().endsWith('/api/secrets'),
     );
     await chooseFile(page, 'big.bin', contents);
+    await submitButton(page).click();
     // Vercel rejects request bodies over 4.5 MB by default.
     const headers = await (await request).allHeaders();
     expect(Number(headers['content-length'])).toBeLessThan(4_500_000);
-    await expect(page.getByText('ENCRYPTION SUCCESSFUL')).toBeVisible();
+    await expect(heading(page, 'Your link is ready')).toBeVisible();
 
     const shareUrl = await page.getByTestId('share-url').textContent();
-    await page.goto(shareUrl?.trim() ?? '');
+    await openSecret(page, shareUrl?.trim() ?? '');
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: /DOWNLOAD_FILE/ }).click();
+    await page.getByRole('button', { name: 'Download' }).click();
     expect((await download).suggestedFilename()).toBe('big.bin');
     const saved = await readFile(await (await download).path());
     expect(saved.equals(contents)).toBe(true);
@@ -391,85 +449,118 @@ test.describe('File secrets', () => {
 
   test('file over the limit is rejected before upload', async ({ page }) => {
     await chooseFile(page, 'huge.bin', Buffer.alloc(2.5 * 1024 * 1024));
-    await expect(page.getByText(/FILE_TOO_LARGE/)).toBeVisible();
+    await expect(page.getByText(/limit is 2.4 MB/)).toBeVisible();
+    await expect(submitButton(page)).toBeDisabled();
   });
 });
 
 // ─── Payload size guard ───────────────────────────────────────────────────────
 
-test.describe('Payload size guard', () => {
-  test('shows error toast when input exceeds 700 KB', async ({ page }) => {
-    await page.goto('/');
+test('text over 700 KB is rejected before upload', async ({ page }) => {
+  await fillSecret(page, 'a'.repeat(700 * 1024 + 1));
+  await submitButton(page).click();
 
-    // Generate a string just over 700 KB
-    const oversized = 'a'.repeat(700 * 1024 + 1);
-    await page.locator('#text').fill(oversized);
-    await page.getByRole('button', { name: /ENCRYPT/ }).click();
-
-    await expect(page.getByText(/Payload too large/i)).toBeVisible();
-    // Should not navigate away — form stays on the create page
-    await expect(page.locator('#text')).toBeVisible();
-  });
-
-  test('does not block normal-sized input', async ({ page }) => {
-    await page.goto('/');
-
-    await page.locator('#text').click();
-    await page
-      .locator('#text')
-      .fill('small secret that is well under the limit');
-    await page.getByRole('button', { name: /ENCRYPT/ }).click();
-
-    await expect(page.getByText('ENCRYPTION SUCCESSFUL')).toBeVisible();
-  });
+  await expect(page.getByText(/limit is 700 KB/)).toBeVisible();
+  await expect(page.locator('#text')).toBeVisible();
 });
 
 // ─── Error states ─────────────────────────────────────────────────────────────
 
 test.describe('Error states', () => {
-  test('nonexistent secret ID shows ACCESS DENIED', async ({ page }) => {
+  test('a secret that does not exist is shown as gone', async ({ page }) => {
     await page.goto('/s/this-id-does-not-exist#fakekeyfakekeyfakekey');
-    await expect(page.getByText('FATAL: ACCESS DENIED')).toBeVisible();
-  });
+    await expect(heading(page, 'This secret is gone')).toBeVisible();
 
-  test('RETURN_TO_BASE link navigates home', async ({ page }) => {
-    await page.goto('/s/nonexistent#fakekeyfakekeyfakekey');
-    await expect(page.getByText('FATAL: ACCESS DENIED')).toBeVisible();
-
-    await page.getByRole('link', { name: /RETURN_TO_BASE/ }).click();
+    await page.getByRole('link', { name: 'Write a secret' }).click();
     await expect(page).toHaveURL('/');
   });
 
-  test('missing URL fragment causes decryption error', async ({ page }) => {
-    const shareUrl = await createSecretAndGetUrl(page, {
-      text: `fragment-test-${Date.now()}`,
-    });
-    // Strip the # fragment
-    const urlWithoutFragment = shareUrl.split('#')[0];
+  test('an unreachable server can be retried', async ({ page }) => {
+    const shareUrl = await createSecretAndGetUrl(page, { text: 'retry' });
+    await page.route('**/meta', (route) => route.abort());
+    await page.goto(shareUrl);
+    await expect(heading(page, "Couldn't reach Whisper")).toBeVisible();
 
-    await page.goto(urlWithoutFragment);
-    await expect(page.getByText('FATAL: DECRYPTION FAILED')).toBeVisible();
+    await page.unroute('**/meta');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(openButton(page)).toBeVisible();
   });
 
-  test('wrong URL fragment key shows decryption failed with invalid key message', async ({
-    page,
-  }) => {
-    const ts = Date.now();
-    const url1 = await createSecretAndGetUrl(page, {
-      text: `wrong-key-a-${ts}`,
-    });
-    const url2 = await createSecretAndGetUrl(page, {
-      text: `wrong-key-b-${ts}`,
-    });
+  test('the key of another secret does not decrypt', async ({ page }) => {
+    const url1 = await createSecretAndGetUrl(page, { text: 'a' });
+    const url2 = await createSecretAndGetUrl(page, { text: 'b' });
 
-    // Navigate to secret 1's path but with secret 2's key — both are valid 32-byte
-    // keys so all browsers throw OperationError rather than a key-import DataError.
-    const wrongKeyUrl = `${url1.split('#')[0]}#${url2.split('#')[1]}`;
+    await openSecret(page, `${url1.split('#')[0]}#${url2.split('#')[1]}`);
+    await expect(heading(page, "Couldn't decrypt this secret")).toBeVisible();
+  });
+});
 
-    await page.goto(wrongKeyUrl);
-    await expect(page.getByText('FATAL: DECRYPTION FAILED')).toBeVisible();
-    await expect(
-      page.getByText(/Incorrect password or invalid key/i),
-    ).toBeVisible();
+test('the password is hidden without looking like a login', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('hunter2');
+  await expect(password).toHaveCSS('font-family', /dots/);
+
+  // What iCloud Passwords looks for, see PasswordField.
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await expect(password).toHaveCSS('-webkit-text-security', 'none');
+  await expect(page.getByRole('button', { name: /show|hide/i })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Reveal password' }).click();
+  await expect(password).not.toHaveCSS('font-family', /dots/);
+});
+
+test('an unknown address says so', async ({ page }) => {
+  await page.goto('/nothing-here');
+  await expect(heading(page, 'There’s nothing here')).toBeVisible();
+});
+
+test('How it works shows that the server never gets the key', async ({
+  page,
+}) => {
+  await page.goto('/faq');
+  await expect(page.getByText('Never sent')).toBeVisible();
+  await expect(async () => {
+    await choice(page, 'Them').click();
+    await expect(page.getByText('Never sent')).toBeHidden({ timeout: 1000 });
+  }).toPass();
+});
+
+test.describe('Background', () => {
+  const wall = (page: Page) =>
+    page
+      .locator('canvas')
+      .first()
+      .evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+
+  test('the letters keep changing', async ({ page }) => {
+    await page.goto('/');
+    const before = await wall(page);
+    await expect.poll(() => wall(page)).not.toBe(before);
+  });
+
+  test('the letters stay still with reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => document.fonts.ready);
+    const before = await wall(page);
+    await page.waitForTimeout(500);
+    expect(await wall(page)).toBe(before);
+  });
+});
+
+test.describe('Server status', () => {
+  test('says how fast the server answers', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText(/Online\s*\d+ ms/);
+  });
+
+  test('says when the server is offline', async ({ page }) => {
+    await page.route('**/api/health', (route) => route.abort());
+    await page.goto('/');
+    await expect(page.locator('footer')).toContainText('Offline');
   });
 });

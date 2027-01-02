@@ -1,15 +1,35 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import Link from 'next/link';
 import { Toaster } from 'sonner';
 import { AnimatedTitle } from '@/components/animated-title';
+import { CipherWall } from '@/components/cipher-wall';
+import { Icon } from '@/components/icon';
+import { NavLink } from '@/components/nav-link';
 import { Providers } from '@/components/providers';
 import { ServerStatus } from '@/components/server-status';
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-jetbrains-mono',
+});
+
+// Draws every character as a dot, as wide as a JetBrains Mono letter.
+const dots = localFont({
+  src: '../fonts/dots.woff2',
+  variable: '--font-dots',
+  display: 'block',
+  adjustFontFallback: false,
+});
 
 export const metadata: Metadata = {
   title: 'WHISPER | Anonymous E2EE secret sharing',
   description: 'End-to-End Encrypted Secrets.',
 };
+
+export const viewport: Viewport = { themeColor: '#08080a' };
 
 export default function RootLayout({
   children,
@@ -17,53 +37,46 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="flex flex-col items-center p-4 sm:p-8 bg-[var(--background)] text-[var(--foreground)]">
+    <html lang="en" className={`${jetbrainsMono.variable} ${dots.variable}`}>
+      <body className="flex min-h-dvh flex-col">
+        <CipherWall />
         <Providers>
-          <div className="w-full max-w-5xl my-4 sm:my-8 flex flex-col border border-[var(--border)] min-h-[calc(100vh-4rem)] relative z-10 bg-[var(--background)]/90 shadow-2xl shadow-black/50 animate-fade-in-up rounded-none">
-            <header className="w-full border-b border-[var(--border)] p-4 sm:p-8 flex flex-col sm:flex-row justify-between items-center text-center sm:text-left gap-1 sm:gap-4 bg-[var(--background)]">
-              <Link
-                href="/"
-                className="hover:bg-(--foreground) hover:text-[#050505] transition-colors px-3 py-2 sm:-ml-3 select-none group">
-                <AnimatedTitle />
-              </Link>
-              <div className="flex items-center gap-4 sm:gap-6">
-                <Link
-                  href="/faq"
-                  className="term-btn text-[10px] sm:text-xs py-1 px-2 border-[var(--muted)] text-[var(--muted-fg)] hover:text-[#050505]">
-                  FAQ
-                </Link>
-                <p className="tracking-[0.25em] text-[var(--muted-fg)] uppercase text-[10px] sm:text-xs font-medium opacity-60 select-none">
-                  ANONYMOUS &amp; SECURE
-                </p>
-              </div>
-            </header>
-
-            <main className="w-full flex-1 flex flex-col p-4 sm:p-8 overflow-y-auto animate-fade-in-up delay-100">
-              {children}
-            </main>
-
-            <footer className="w-full border-t border-[var(--muted)] p-4 sm:p-8 text-center sm:text-left flex flex-col sm:flex-row justify-between items-center text-[var(--muted-fg)] bg-[var(--background)] animate-fade-in-up delay-200">
+          <header className="relative flex items-center justify-between overflow-x-clip border-b border-line bg-background px-5 py-1 sm:px-10">
+            <Link
+              href="/"
+              aria-label="Whisper"
+              className="flex h-12 items-center">
+              <AnimatedTitle />
+            </Link>
+            <NavLink href="/faq">How it works</NavLink>
+          </header>
+          {children}
+          <footer className="relative mt-auto flex items-center justify-between border-t border-line bg-background px-5 text-sm text-dim sm:px-10">
+            <p className="flex items-center gap-2">
+              <Icon name="lock" className="size-4 text-accent" />
+              <span>
+                End-to-end encrypted
+                <span className="hidden sm:inline">
+                  . Keys never reach the server.
+                </span>
+              </span>
+            </p>
+            <div className="flex items-center gap-5 sm:gap-8">
               <ServerStatus />
-              <p className="text-xs mt-2 sm:mt-0 tracking-widest uppercase">
-                E2EE · ZERO KNOWLEDGE
-              </p>
-            </footer>
-          </div>
+              <a
+                href="https://github.com/ty-cs/whisper"
+                className="text-action">
+                Source
+              </a>
+            </div>
+          </footer>
           <Toaster
-            position="bottom-right"
+            position="bottom-center"
             toastOptions={{
               unstyled: true,
               classNames: {
                 toast:
-                  'flex items-center gap-3 w-full bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs sm:text-sm tracking-widest uppercase p-4 sm:p-5 rounded-none shadow-2xl shadow-black/50 border-l-4 border-l-[var(--foreground)] md:w-[350px]',
-                title: 'font-bold flex-1',
-                description: 'text-[var(--muted-fg)] text-[10px]',
-                icon: 'mr-2',
-                success: '!border-l-green-500',
-                error: '!border-l-red-500 text-red-500',
-                warning: '!border-l-yellow-500',
-                info: '!border-l-blue-500',
+                  'w-full border border-line bg-surface px-5 py-4 text-foreground',
               },
             }}
           />

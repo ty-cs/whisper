@@ -112,7 +112,7 @@ The `#fragment` is never sent to the server. The CLI parses this in `cmd/whisper
 | GET | `/api/secrets/:id/meta` | Flags and view count, without using up a view |
 | DELETE | `/api/secrets/:id` | Delete secret |
 
-`POST /api/secrets` accepts `{ ciphertext, iv, expiresIn, burnAfterReading?, maxViews?, hasPassword? }`. Valid `expiresIn` values: `5m`, `1h`, `24h`, `7d`, `30d`.
+`POST /api/secrets` accepts `{ ciphertext, iv, expiresIn, burnAfterReading?, maxViews?, hasPassword? }`. `expiresIn` is a number and `m`, `h` or `d`, from `5m` to `30d`.
 
 ### CLI server resolution
 

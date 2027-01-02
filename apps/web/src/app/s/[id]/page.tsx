@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { GetSecretResponse } from '@whisper/core';
+import type { GetSecretMetaResponse, GetSecretResponse } from '@whisper/core';
 import {
   base58ToUint8,
   decryptPayload,
@@ -10,416 +10,410 @@ import {
 } from '@whisper/crypto';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { deleteSecret, getSecret } from '@/lib/api';
-import { EXPIRED_SENTINEL, formatTimeLeft } from '@/lib/format-time-left';
+import { DecryptingText } from '@/components/cipher-text';
+import { CopyButton } from '@/components/copy-button';
+import { EncryptedCard, Spinner } from '@/components/encrypted-card';
+import { Facts } from '@/components/facts';
+import { Icon } from '@/components/icon';
+import { Notice } from '@/components/notice';
+import { PasswordField } from '@/components/password-field';
+import { ApiError, deleteSecret, getSecret, getSecretMeta } from '@/lib/api';
+import { prefersReducedMotion } from '@/lib/cipher';
+import { focusOnMount } from '@/lib/focus';
+import { describeTimeLeft } from '@/lib/time-left';
+import { pulseWall } from '@/lib/wall';
+
+// When to say that looking for the secret is taking long.
+const SLOW_MS = 5000;
+
+type FilePayload = Extract<WhisperPayload, { type: 'file' }>;
+
+const isGone = (error: unknown) =>
+  error instanceof ApiError && error.status === 404;
+
+/** Reads the key from the link, or returns null if it's missing or cut off. */
+function readUrlKey(): Uint8Array | null {
+  try {
+    const key = base58ToUint8(window.location.hash.slice(1));
+    return key.length === 32 ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+function toBlob(file: FilePayload) {
+  return new Blob([new Uint8Array(file.data)], { type: file.mimeType });
+}
+
+function describeViews({ maxViews, viewCount }: GetSecretMetaResponse) {
+  if (!maxViews) return 'No limit';
+  const left = maxViews - viewCount;
+  return left === 1 ? 'Once' : `${left} times`;
+}
+
+function GoneNotice() {
+  return (
+    <Notice
+      title="This secret is gone"
+      icon="trash"
+      status="Deleted"
+      isErased
+      lead="It was already opened, or it expired.">
+      Whisper keeps no copy. Ask the sender for a new link.
+    </Notice>
+  );
+}
+
+function FileView({ file }: { file: FilePayload }) {
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file.mimeType.startsWith('image/')) return;
+    const url = URL.createObjectURL(toBlob(file));
+    setImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (!imageUrl) {
+    return (
+      <p className="flex items-center gap-3 p-4 wrap-anywhere">
+        <Icon name="file" className="size-6 text-dim" />
+        {file.name}
+      </p>
+    );
+  }
+  return (
+    <img
+      src={imageUrl}
+      alt={file.name}
+      className="mx-auto max-h-[45vh] max-w-full object-contain p-4"
+    />
+  );
+}
+
+function download(file: FilePayload) {
+  const url = URL.createObjectURL(toBlob(file));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
 
 export default function ViewSecretPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const resolvedParams = use(params);
-  const id = resolvedParams.id;
+  const { id } = use(params);
   const router = useRouter();
 
-  const [decryptedPayload, setDecryptedPayload] =
-    useState<WhisperPayload | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [password, setPassword] = useState('');
-  const [decryptionError, setDecryptionError] = useState('');
-  const [timeLeft, setTimeLeft] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  // Fetching uses up a view, so the ciphertext is kept for another try at the
+  // password.
+  const [fetched, setFetched] = useState<GetSecretResponse | null>(null);
 
-  // 1. Fetch the encrypted payload
-  const {
-    data: payload,
-    status,
-    error: fetchError,
-  } = useQuery({
-    queryKey: ['secret', id],
-    queryFn: () => getSecret(id),
-    retry: false, // Don't retry 404s for destroyed secrets
+  const meta = useQuery({
+    queryKey: ['secret-meta', id],
+    queryFn: () => getSecretMeta(id),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   });
 
-  // 2. Delete Mutation
+  const openMutation = useMutation({
+    mutationFn: async () => {
+      const urlKey = readUrlKey();
+      if (!urlKey) throw new Error('The link has no key.');
+      const secret = fetched ?? (await getSecret(id));
+      setFetched(secret);
+      const payload = await decryptPayload(
+        { ciphertext: secret.ciphertext, iv: secret.iv },
+        secret.hasPassword
+          ? await deriveKeyFromPassword(password, urlKey)
+          : urlKey,
+      );
+      return { secret, payload };
+    },
+    onSuccess: ({ payload }) => {
+      pulseWall();
+      if (payload.type === 'file' || prefersReducedMotion()) setRevealed(true);
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => deleteSecret(id),
     onSuccess: () => {
-      toast.success('SECRET_DESTROYED');
+      toast('Secret deleted');
       router.push('/');
     },
-    onError: () => {
-      toast.error('FAILED_TO_DESTROY');
-      router.push('/');
-    },
+    onError: () => toast("Couldn't delete it. It may already be gone."),
   });
 
-  const [isDecrypting, setIsDecrypting] = useState(false);
-  const hasAutoDecrypted = useRef(false);
-
-  // 3. Decrypt Handler
-  const handleDecrypt = useCallback(
-    async (payloadData: GetSecretResponse, pass: string) => {
-      setIsDecrypting(true);
-      setDecryptionError('');
-      try {
-        const hash = window.location.hash.replace('#', '');
-        if (!hash) throw new Error('Encryption key not found in URL.');
-
-        const urlKey = base58ToUint8(hash);
-        let finalKey = urlKey;
-
-        if (payloadData.hasPassword) {
-          if (!pass) throw new Error('Password is required.');
-          finalKey = await deriveKeyFromPassword(pass, urlKey);
-        }
-
-        const result = await decryptPayload(
-          { ciphertext: payloadData.ciphertext, iv: payloadData.iv },
-          finalKey,
-        );
-        setDecryptedPayload(result);
-      } catch (err) {
-        console.error('[onError] Decryption error:', err);
-        const message = err instanceof Error ? err.message : '';
-        const name = err instanceof Error ? err.name : '';
-        const isAuthError =
-          name === 'OperationError' ||
-          message.includes('password') ||
-          message.includes('key');
-
-        if (isAuthError) {
-          setDecryptionError(
-            'Decryption failed. Incorrect password or invalid key.',
-          );
-        } else {
-          setDecryptionError('Decryption failed.');
-        }
-      } finally {
-        setIsDecrypting(false);
-      }
-    },
-    [],
-  );
-
-  // Auto-decrypt if no password is required
+  const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
-    if (payload && !payload.hasPassword && !hasAutoDecrypted.current) {
-      hasAutoDecrypted.current = true;
-      handleDecrypt(payload, '');
-    }
-  }, [payload, handleDecrypt]);
+    const timer = setTimeout(() => setIsSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
+  // Keeps the time left current.
+  const [, tick] = useState(0);
   useEffect(() => {
-    if (!payload?.expiresAt) return;
-    const expiresAt = payload.expiresAt;
-    setTimeLeft(formatTimeLeft(expiresAt));
-    const interval = setInterval(() => {
-      const newTimeLeft = formatTimeLeft(expiresAt);
-      setTimeLeft(newTimeLeft);
-      if (newTimeLeft === EXPIRED_SENTINEL) {
-        clearInterval(interval);
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [payload?.expiresAt]);
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-  // Create object URL for image preview and revoke on cleanup (Fix 1)
-  useEffect(() => {
-    if (
-      decryptedPayload?.type === 'file' &&
-      decryptedPayload.mimeType.startsWith('image/')
-    ) {
-      const blob = new Blob(
-        [
-          decryptedPayload.data.buffer.slice(
-            decryptedPayload.data.byteOffset,
-            decryptedPayload.data.byteOffset + decryptedPayload.data.byteLength,
-          ) as ArrayBuffer,
-        ],
-        {
-          type: decryptedPayload.mimeType,
-        },
-      );
-      const url = URL.createObjectURL(blob);
-      setImageUrl(url);
-      return () => {
-        URL.revokeObjectURL(url);
-      };
-    }
-    setImageUrl(null);
-  }, [decryptedPayload]);
+  const isOpening = openMutation.isPending;
+  // The secret was used up, but the password was wrong.
+  const isRetrying = fetched !== null && !isOpening;
+  const needsPassword = !!meta.data?.hasPassword;
+  const opened = openMutation.data;
+  const canOpen =
+    !!meta.data &&
+    !opened &&
+    !openMutation.isPending &&
+    (!needsPassword || password !== '');
 
-  if (status === 'pending') {
+  const finishReveal = useCallback(() => setRevealed(true), []);
+
+  if (meta.isPending) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in font-mono">
-        <div className="flex flex-col items-center gap-6 px-4">
-          <span className="w-8 h-8 border-2 border-[var(--foreground)] border-t-[var(--background)] rounded-full animate-spin"></span>
-          <h2 className="text-sm font-bold tracking-widest uppercase text-[var(--foreground)] flex items-center gap-2">
-            <span className="animate-blink">&gt;</span> DECRYPTING_VAULT...
-          </h2>
-        </div>
-      </div>
-    );
-  }
-
-  if (status === 'error') {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in w-full max-w-xl mx-auto font-mono">
-        <div className="w-full text-center space-y-6 flex flex-col items-center px-4">
-          <div className="w-16 h-16 flex items-center justify-center mb-2">
-            <span className="text-red-500 font-bold text-4xl">!</span>
-          </div>
-          <h2 className="text-xl font-bold tracking-widest uppercase text-red-500">
-            FATAL: ACCESS DENIED
-          </h2>
-          <p className="text-[var(--muted-fg)] text-sm max-w-sm uppercase">
-            {fetchError?.message || 'Secret not found or destroyed.'}
+      <main className="page">
+        <div>
+          <h1 className="page-title">Looking for your secret</h1>
+          <p className="page-lead">
+            {isSlow
+              ? 'This is taking longer than usual. Your connection may be slow.'
+              : 'Nothing is opened yet.'}
           </p>
-          <Link href="/" className="term-btn w-full mt-4">
-            &gt; RETURN_TO_BASE
-          </Link>
         </div>
-      </div>
+        <EncryptedCard status="Checking the link" isBusy>
+          <Facts opens={null} expires={null} password={null} />
+        </EncryptedCard>
+        <button type="button" className="btn" disabled>
+          <Icon name="eye" />
+          Open it
+        </button>
+      </main>
     );
   }
 
-  // status === 'success': payload is guaranteed defined
-
-  if (decryptedPayload) {
-    const isDestroyed =
-      payload.burnAfterReading ||
-      (payload.maxViews > 0 && payload.viewCount >= payload.maxViews) ||
-      timeLeft === EXPIRED_SENTINEL;
-
-    const handleDownload = (fp: Extract<WhisperPayload, { type: 'file' }>) => {
-      const blob = new Blob(
-        [
-          fp.data.buffer.slice(
-            fp.data.byteOffset,
-            fp.data.byteOffset + fp.data.byteLength,
-          ) as ArrayBuffer,
-        ],
-        {
-          type: fp.mimeType,
-        },
-      );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fp.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    };
+  if (opened) {
+    const { secret, payload } = opened;
+    const timeLeft = describeTimeLeft(secret.expiresAt);
+    const isDeleted =
+      secret.burnAfterReading ||
+      (secret.maxViews > 0 && secret.viewCount >= secret.maxViews) ||
+      !timeLeft;
 
     return (
-      <div className="flex-1 flex flex-col animate-fade-in w-full font-mono">
-        <div className="w-full flex-1 flex flex-col relative space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--muted)] pb-4 animate-fade-in-up delay-300">
-            <h2 className="text-sm font-bold tracking-widest uppercase text-[var(--foreground)] flex items-center gap-2">
-              <span className="animate-blink">&gt;</span> DECRYPTED
-            </h2>
-            <div className="flex items-center gap-2 pr-2 sm:pr-0">
-              {isDestroyed ? (
-                <span className="px-3 py-1 bg-[var(--background)] border border-red-500 text-red-500 text-[10px] font-bold tracking-widest uppercase animate-blink">
-                  DESTROYED
-                </span>
-              ) : timeLeft ? (
-                <span className="px-3 py-1 bg-[var(--background)] border border-[var(--muted)] text-[var(--muted-fg)] text-[10px] font-bold tracking-widest uppercase">
-                  TTL: {timeLeft}
-                </span>
-              ) : null}
-            </div>
+      <main key="opened" className="page page-enter">
+        <h1 ref={focusOnMount} tabIndex={-1} className="page-title">
+          Here’s your secret
+        </h1>
+        <p className="flex gap-3">
+          <Icon
+            name={isDeleted ? 'trash' : 'link'}
+            className="mt-0.5 size-5 text-accent"
+          />
+          <span>
+            {isDeleted ? 'Deleted from the server.' : 'The link still works.'}{' '}
+            <span className="text-dim">
+              {isDeleted
+                ? 'This is the only copy left, so save it before you close this page.'
+                : `It expires in ${timeLeft}.`}
+            </span>
+          </span>
+        </p>
+        <div className="card">
+          <div className="card-bar border-b">
+            <span className="min-w-0 truncate">
+              {payload.type === 'file' ? payload.name : 'Text'}
+            </span>
+            <span className="whitespace-nowrap">
+              {payload.type === 'file'
+                ? `${(payload.data.length / 1024).toFixed(1)} KB`
+                : `${payload.text.length.toLocaleString('en')} ${payload.text.length === 1 ? 'character' : 'characters'}`}
+            </span>
           </div>
-
-          {decryptedPayload.type === 'text' ? (
-            <textarea
-              readOnly
-              value={decryptedPayload.text}
-              className="w-full bg-transparent border border-[var(--border)] outline-none p-6 flex-1 min-h-[350px] resize-none leading-relaxed text-[var(--foreground)] text-sm sm:text-base animate-fade-in-up delay-400"
-            />
-          ) : decryptedPayload.mimeType.startsWith('image/') ? (
-            <div className="border border-[var(--border)] animate-fade-in-up delay-400">
-              <div className="bg-[var(--muted)]/20 px-4 py-2.5 border-b border-[var(--border)] text-[10px] font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-                [ FILE: {decryptedPayload.name} ·{' '}
-                {(decryptedPayload.data.length / 1024).toFixed(1)} KB ·{' '}
-                {decryptedPayload.mimeType} ]
-              </div>
-              <div className="flex items-center justify-center p-6">
-                {imageUrl && (
-                  <img
-                    src={imageUrl}
-                    alt={decryptedPayload.name}
-                    className="max-w-full max-h-[60vh] object-contain"
-                  />
-                )}
-              </div>
-            </div>
+          {payload.type === 'file' ? (
+            <FileView file={payload} />
           ) : (
-            <div className="border border-[var(--border)] animate-fade-in-up delay-400">
-              <div className="bg-[var(--muted)]/20 px-4 py-2.5 border-b border-[var(--border)] text-[10px] font-bold tracking-widest text-[var(--muted-fg)] uppercase">
-                [ FILE: {decryptedPayload.name} ·{' '}
-                {(decryptedPayload.data.length / 1024).toFixed(1)} KB ·{' '}
-                {decryptedPayload.mimeType} ]
-              </div>
-              <div className="flex flex-col items-center justify-center gap-3 p-12">
-                <span className="text-4xl opacity-30">📄</span>
-                <p className="text-sm font-bold text-[var(--foreground)]">
-                  {decryptedPayload.name}
-                </p>
-                <p className="text-[10px] text-[var(--muted-fg)] uppercase tracking-wide">
-                  {(decryptedPayload.data.length / 1024).toFixed(1)} KB ·{' '}
-                  {decryptedPayload.mimeType}
-                </p>
-              </div>
+            <div className="min-h-36 p-4 whitespace-pre-wrap wrap-anywhere">
+              {revealed ? (
+                <p data-testid="secret-text">{payload.text}</p>
+              ) : (
+                <DecryptingText text={payload.text} onDone={finishReveal} />
+              )}
             </div>
           )}
-
-          <div className="flex flex-col sm:flex-row justify-end gap-4 pt-4 border-t border-[var(--muted)] animate-fade-in-up delay-500">
-            {decryptedPayload.type === 'text' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(decryptedPayload.text);
-                  toast.success('COPIED_TO_CLIPBOARD');
-                }}
-                className="term-btn w-full sm:w-auto text-sm py-3 px-6 flex items-center justify-center gap-2 group/btn">
-                <span className="group-hover/btn:translate-x-1 transition-transform">
-                  -&gt;
-                </span>{' '}
-                COPY_CONTENTS
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleDownload(decryptedPayload)}
-                className="term-btn w-full sm:w-auto text-sm py-3 px-6 flex items-center justify-center gap-2 group/btn">
-                <span className="group-hover/btn:translate-x-1 transition-transform">
-                  -&gt;
-                </span>{' '}
-                DOWNLOAD_FILE
-              </button>
-            )}
-
-            {isDestroyed ? (
-              <Link
-                href="/"
-                className="term-btn w-full sm:w-auto text-sm py-3 px-6 text-center flex items-center justify-center gap-2 group/btn">
-                <span className="group-hover/btn:translate-x-1 transition-transform">
-                  -&gt;
-                </span>{' '}
-                RETURN_TO_BASE
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => deleteMutation.mutate()}
-                disabled={deleteMutation.isPending}
-                className="term-btn w-full sm:w-auto text-sm py-3 px-6 text-center !text-red-500 !border-red-500 hover:!bg-red-500 hover:!text-[#050505] flex items-center justify-center gap-2 group/btn disabled:opacity-50 disabled:cursor-not-allowed">
-                <span className="group-hover/btn:translate-x-1 transition-transform">
-                  -&gt;
-                </span>{' '}
-                {deleteMutation.isPending
-                  ? 'DESTROYING...'
-                  : 'DESTROY_AND_LEAVE'}
-              </button>
-            )}
-          </div>
         </div>
-      </div>
-    );
-  }
-
-  if (payload.hasPassword) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in w-full max-w-md mx-auto font-mono">
-        <div className="w-full space-y-8 flex flex-col items-center text-center px-4">
-          <div className="w-16 h-16 flex items-center justify-center mb-2 border border-[var(--border)] rounded-none">
-            <span className="text-xl text-[var(--foreground)]">🔒</span>
+        {payload.type === 'file' ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => download(payload)}>
+            <Icon name="download" />
+            Download
+          </button>
+        ) : (
+          <div className="flex">
+            <CopyButton text={payload.text} label="Copy" />
           </div>
-          <h2 className="text-xl font-bold tracking-widest uppercase text-[var(--foreground)]">
-            SECURE_VAULT_FOUND
-          </h2>
-          <p className="text-[var(--muted-fg)] text-xs uppercase block tracking-widest">
-            SECONDARY PASSPHRASE REQUIRED.
-          </p>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleDecrypt(payload, password);
-            }}
-            className="space-y-6 w-full mt-4">
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (decryptionError) setDecryptionError('');
-              }}
-              className="term-input text-center text-xl tracking-widest border border-[var(--muted)] hover:border-[var(--foreground)] focus:border-[var(--foreground)] py-3 px-4 w-full appearance-none outline-none"
-              placeholder="********"
-              disabled={isDecrypting}
-            />
-
-            {!!decryptionError && (
-              <div className="p-3 border border-red-500 text-red-500 text-sm font-medium animate-fade-in uppercase tracking-widest">
-                FATAL: {decryptionError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="term-btn-primary w-full flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed group transition-all duration-100 ease-in-out active:scale-[0.99]"
-              disabled={isDecrypting || !password}>
-              {isDecrypting ? (
-                <span className="animate-blink">DECRYPTING...</span>
-              ) : (
-                <>
-                  <span className="group-hover:translate-x-1 transition-transform">
-                    -&gt;
-                  </span>{' '}
-                  UNLOCK_VAULT
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  if (decryptionError) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center animate-fade-in w-full max-w-xl mx-auto font-mono">
-        <div className="w-full text-center space-y-6 flex flex-col items-center px-4">
-          <div className="w-16 h-16 flex items-center justify-center mb-2">
-            <span className="text-red-500 font-bold text-4xl">!</span>
-          </div>
-          <h2 className="text-xl font-bold tracking-widest uppercase text-red-500">
-            FATAL: DECRYPTION FAILED
-          </h2>
-          <p className="text-[var(--muted-fg)] text-sm max-w-sm uppercase">
-            {decryptionError}
-          </p>
-          <Link href="/" className="term-btn w-full mt-4">
-            &gt; RETURN_TO_BASE
+        )}
+        <div className="flex gap-8">
+          <Link href="/" className="text-action">
+            <Icon name="back" />
+            Send a secret back
           </Link>
+          {!isDeleted && (
+            <button
+              type="button"
+              className="text-action text-danger"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate()}>
+              <Icon name="trash" />
+              Delete
+            </button>
+          )}
         </div>
-      </div>
+      </main>
     );
   }
 
-  // Auto-decryption in progress (no password required)
+  // Once the ciphertext is here, it can be unlocked whatever the server says.
+  // Reconnecting asks the server again, for example.
+  const metaError = fetched ? null : meta.error;
+  if (metaError && !isGone(metaError)) {
+    return (
+      <Notice
+        title="Couldn't reach Whisper"
+        icon="offline"
+        status="No connection"
+        lead="The secret hasn’t been opened."
+        action={
+          <button type="button" className="btn" onClick={() => meta.refetch()}>
+            Try again
+          </button>
+        }>
+        Check your connection and try again.
+      </Notice>
+    );
+  }
+
+  // The secret can expire, or be opened by someone else, while we ask.
+  const timeLeft = meta.data && describeTimeLeft(meta.data.expiresAt);
+  if (
+    !meta.data ||
+    metaError ||
+    isGone(openMutation.error) ||
+    (!timeLeft && !fetched && !openMutation.isPending)
+  ) {
+    return <GoneNotice />;
+  }
+
+  if (!readUrlKey()) {
+    return (
+      <Notice
+        title="This link is incomplete"
+        icon="link"
+        status="No key"
+        lead="The part after the # is missing or cut off.">
+        The secret can’t be opened without it. Nothing was opened, so ask the
+        sender for the whole link.
+      </Notice>
+    );
+  }
+
+  const decryptFailed =
+    openMutation.isError && openMutation.error.name === 'OperationError';
+  if (decryptFailed && !needsPassword) {
+    return (
+      <Notice
+        title="Couldn't decrypt this secret"
+        icon="lock"
+        status="Still encrypted"
+        lead="The key in the link doesn’t match.">
+        Ask the sender for a new link.
+      </Notice>
+    );
+  }
+
   return (
-    <div className="flex-1 flex flex-col items-center justify-center animate-fade-in font-mono">
-      <div className="flex flex-col items-center gap-6 px-4">
-        <span className="w-8 h-8 border-2 border-[var(--foreground)] border-t-[var(--background)] rounded-full animate-spin"></span>
-        <h2 className="text-sm font-bold tracking-widest uppercase text-[var(--foreground)] flex items-center gap-2">
-          <span className="animate-blink">&gt;</span> DECRYPTING_VAULT...
-        </h2>
+    <main className="page">
+      <div>
+        <h1 className="page-title">Someone sent you a secret</h1>
+        <p className="page-lead">
+          {isRetrying
+            ? 'Keep this page open until the secret is unlocked.'
+            : 'It stays closed until you open it.'}
+        </p>
       </div>
-    </div>
+      <EncryptedCard
+        status={
+          !isOpening
+            ? 'Encrypted'
+            : fetched
+              ? 'Decrypting'
+              : 'Getting the secret'
+        }
+        isBusy={isOpening}
+        isShort={needsPassword}>
+        {!isRetrying && (
+          <Facts
+            opens={describeViews(meta.data)}
+            expires={timeLeft ?? 'Now'}
+            password={needsPassword ? 'Needed' : 'None'}
+          />
+        )}
+      </EncryptedCard>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canOpen) openMutation.mutate();
+        }}>
+        {needsPassword && (
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <label htmlFor="lock" className="setting-label">
+              Password
+            </label>
+            <PasswordField
+              value={password}
+              onChange={(value) => {
+                setPassword(value);
+                if (openMutation.isError) openMutation.reset();
+              }}
+              placeholder="Ask the sender"
+              disabled={openMutation.isPending}
+            />
+          </div>
+        )}
+        {openMutation.isError && (
+          <p role="alert" className="text-danger">
+            {decryptFailed
+              ? 'Wrong password. Keep this page open and try again.'
+              : "Couldn't open it. Check your connection and try again."}
+          </p>
+        )}
+        <button type="submit" className="btn" disabled={!canOpen}>
+          {isOpening ? <Spinner /> : <Icon name="eye" />}
+          {isOpening ? 'Opening' : 'Open it'}
+        </button>
+        {!isRetrying && (
+          <p className="text-center text-sm text-balance text-dim">
+            {meta.data.maxViews === 1 && (
+              <span className="inline-block">You can open it once.</span>
+            )}{' '}
+            <span className="inline-block">
+              Not ready? Just close this page.
+            </span>
+          </p>
+        )}
+      </form>
+    </main>
   );
 }

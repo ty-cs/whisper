@@ -27,7 +27,7 @@ const (
 	stateError
 )
 
-var expiryOptions = []string{"5m", "1h", "24h", "7d", "30d"}
+var defaultExpiryOptions = []string{"5m", "1h", "24h", "7d", "30d"}
 var defaultMaxViewsOptions = []int{1, 2, 5, 10, 0} // 0 = unlimited
 
 // Options configures the create model. Flag values wire into TUI initial state
@@ -36,7 +36,7 @@ type Options struct {
 	APIClient        *api.Client
 	InitialText      string
 	AutoSubmit       bool
-	ExpiresIn        string // must be a valid expiryOptions value (e.g. "24h")
+	ExpiresIn        string // a valid expiry, such as "24h"; empty = 24h
 	BurnAfterReading bool
 	MaxViews         int
 	MaxViewsSet      bool // false = MaxViews not chosen; default to 1 view
@@ -63,6 +63,7 @@ type Model struct {
 
 	// Options
 	burnAfterReading bool
+	expiryOptions    []string // values cycled by the expiry key
 	expiryIndex      int
 	maxViewsOptions  []int // values cycled by Ctrl+V
 	maxViewsIndex    int
@@ -114,12 +115,14 @@ func InitialModel(opts Options) Model {
 	s.Spinner = spinner.Dot
 	s.Style = lipgloss.NewStyle().Foreground(styles.BrandColor)
 
-	// Map ExpiresIn string to index (default: "24h" = index 2)
-	expiryIndex := 2
-	for i, e := range expiryOptions {
-		if e == opts.ExpiresIn {
-			expiryIndex = i
-			break
+	// Select the requested expiry, adding it to the cycle if it isn't a preset
+	expiryOptions := defaultExpiryOptions
+	expiryIndex := 2 // 24h
+	if opts.ExpiresIn != "" {
+		expiryIndex = slices.Index(expiryOptions, opts.ExpiresIn)
+		if expiryIndex == -1 {
+			expiryOptions = append([]string{opts.ExpiresIn}, expiryOptions...)
+			expiryIndex = 0
 		}
 	}
 
@@ -141,6 +144,7 @@ func InitialModel(opts Options) Model {
 		passwordInput:    pi,
 		spinner:          s,
 		burnAfterReading: opts.BurnAfterReading,
+		expiryOptions:    expiryOptions,
 		expiryIndex:      expiryIndex,
 		maxViewsOptions:  maxViewsOptions,
 		maxViewsIndex:    maxViewsIndex,
@@ -211,7 +215,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.burnAfterReading = !m.burnAfterReading
 				return m, nil
 			case "ctrl+e":
-				m.expiryIndex = (m.expiryIndex + 1) % len(expiryOptions)
+				m.expiryIndex = (m.expiryIndex + 1) % len(m.expiryOptions)
 				return m, nil
 			case "ctrl+v":
 				if !m.burnAfterReading {
@@ -279,7 +283,7 @@ func (m Model) View() string {
 		s.WriteString("\n")
 
 		s.WriteString(styles.Muted.Render("[Ctrl+E] Expires in: "))
-		s.WriteString(styles.HighlightText.Render(expiryOptions[m.expiryIndex]))
+		s.WriteString(styles.HighlightText.Render(m.expiryOptions[m.expiryIndex]))
 		s.WriteString("\n")
 
 		s.WriteString(styles.Muted.Render("[Ctrl+V] Max views: "))
@@ -421,7 +425,7 @@ func (m Model) encryptAndUpload() tea.Msg {
 	req := &api.CreateRequest{
 		Ciphertext:       payload.Ciphertext,
 		IV:               payload.IV,
-		ExpiresIn:        expiryOptions[m.expiryIndex],
+		ExpiresIn:        m.expiryOptions[m.expiryIndex],
 		BurnAfterReading: m.burnAfterReading,
 		MaxViews:         maxViews,
 		HasPassword:      hasPassword,
