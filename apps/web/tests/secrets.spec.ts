@@ -47,7 +47,8 @@ async function createSecretAndGetUrl(
   if (opts.expiresIn) await choice(page, LIFETIMES[opts.expiresIn]).click();
   if (opts.maxViews !== undefined)
     await choice(page, VIEWS[opts.maxViews]).click();
-  if (opts.password) await page.locator('#password').fill(opts.password);
+  if (opts.password)
+    await page.getByLabel('Password', { exact: true }).fill(opts.password);
 
   await submitButton(page).click();
   await expect(heading(page, 'Your link is ready')).toBeVisible();
@@ -82,7 +83,7 @@ test.describe('Create secret form', () => {
       'aria-pressed',
       'true',
     );
-    await expect(page.locator('#password')).toHaveValue('');
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
     await expect(submitButton(page)).toBeDisabled();
   });
 
@@ -175,7 +176,7 @@ test.describe('Plain secret lifecycle', () => {
     await page.getByRole('button', { name: 'New secret' }).click();
 
     await expect(page.locator('#text')).toHaveValue('');
-    await expect(page.locator('#password')).toHaveValue('');
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   });
 });
 
@@ -259,11 +260,11 @@ test.describe('Password-protected secret lifecycle', () => {
     await page.goto(shareUrl);
     await expect(openButton(page)).toBeDisabled();
 
-    await page.locator('#password').fill('wrong');
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
     await openButton(page).click();
     await expect(page.getByText(/Wrong password/)).toBeVisible();
 
-    await page.locator('#password').fill('hunter2');
+    await page.getByLabel('Password', { exact: true }).fill('hunter2');
     await expect(page.getByText(/Wrong password/)).not.toBeVisible();
     await openButton(page).click();
     await expect(page.getByTestId('secret-text')).toHaveText(text);
@@ -278,7 +279,7 @@ test.describe('Password-protected secret lifecycle', () => {
       password: 'hunter2',
     });
     await page.goto(shareUrl);
-    await page.locator('#password').fill('wrong');
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
     await openButton(page).click();
     await expect(page.getByText(/Wrong password/)).toBeVisible();
 
@@ -287,7 +288,7 @@ test.describe('Password-protected secret lifecycle', () => {
     await context.setOffline(false);
     await page.waitForTimeout(1000);
 
-    await page.locator('#password').fill('hunter2');
+    await page.getByLabel('Password', { exact: true }).fill('hunter2');
     await openButton(page).click();
     await expect(page.getByTestId('secret-text')).toHaveText('still here');
   });
@@ -439,6 +440,19 @@ test.describe('Error states', () => {
     await openSecret(page, `${url1.split('#')[0]}#${url2.split('#')[1]}`);
     await expect(heading(page, "Couldn't decrypt this secret")).toBeVisible();
   });
+});
+
+test('the password is hidden without looking like a login', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('hunter2');
+  await expect(password).toHaveCSS('-webkit-text-security', 'disc');
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveCSS('-webkit-text-security', 'none');
 });
 
 test('an unknown address says so', async ({ page }) => {

@@ -59,6 +59,10 @@ body {
 }
 
 @layer components {
+  .masked {
+    -webkit-text-security: disc;
+  }
+
   .wall {
     /* Where the light is until a mouse moves it */
     --light-x: 50%;

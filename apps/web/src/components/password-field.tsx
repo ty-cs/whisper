@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { Icon } from '@/components/icon';
 
+/**
+ * A plain text input that hides its letters. With type="password", password
+ * managers take the page for a login and offer to fill in the secret.
+ */
 export function PasswordField({
   value,
   onChange,
   placeholder,
-  autoComplete,
   disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  autoComplete: string;
   disabled: boolean;
 }) {
   const [isShown, setIsShown] = useState(false);
@@ -19,16 +21,17 @@ export function PasswordField({
   return (
     <div className="flex h-12 bg-control sm:w-101">
       <input
-        id="password"
-        type={isShown ? 'text' : 'password'}
-        autoComplete={autoComplete}
+        id="lock"
+        type="text"
+        autoComplete="off"
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
-        className="min-w-0 flex-1 px-3.5 placeholder:text-dim"
+        className={`min-w-0 flex-1 px-3.5 placeholder:text-dim ${isShown || !value ? '' : 'masked'}`}
       />
       <button
         type="button"

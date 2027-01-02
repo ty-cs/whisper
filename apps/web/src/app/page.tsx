@@ -384,6 +384,7 @@ export default function Home() {
             ) : (
               <textarea
                 id="text"
+                autoComplete="off"
                 aria-label="Your secret"
                 value={text}
                 onChange={(e) => {
@@ -439,7 +440,7 @@ export default function Home() {
           />
           <Setting
             label={
-              <label htmlFor="password" className="setting-label">
+              <label htmlFor="lock" className="setting-label">
                 Password
               </label>
             }>
@@ -447,7 +448,6 @@ export default function Home() {
               value={password}
               onChange={setPassword}
               placeholder="Optional"
-              autoComplete="new-password"
               disabled={isPending}
             />
           </Setting>

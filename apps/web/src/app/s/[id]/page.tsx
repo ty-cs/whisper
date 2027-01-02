@@ -369,7 +369,7 @@ export default function ViewSecretPage({
         }}>
         {needsPassword && (
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <label htmlFor="password" className="setting-label">
+            <label htmlFor="lock" className="setting-label">
               Password
             </label>
             <PasswordField
@@ -379,7 +379,6 @@ export default function ViewSecretPage({
                 if (openMutation.isError) openMutation.reset();
               }}
               placeholder="Ask the sender"
-              autoComplete="off"
               disabled={openMutation.isPending}
             />
           </div>
