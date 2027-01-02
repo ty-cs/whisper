@@ -3,11 +3,12 @@
 @theme {
   --color-background: #09090b;
   --color-foreground: #ededf0;
-  --color-surface: #121215;
-  --color-selected: #33333b;
-  --color-dim: #9a9aa5;
-  --color-faint: #5b5b65;
-  --color-line: #2e2e33;
+  --color-surface: #19191d;
+  --color-control: #29292f;
+  --color-selected: #666672;
+  --color-dim: #bcbcc6;
+  --color-faint: #878792;
+  --color-line: #4b4b54;
   --color-ok: #8fd6a8;
   --color-danger: #fca5a5;
 }
@@ -84,19 +85,19 @@ body {
 
   /* A row of options, where one is selected */
   .choices {
-    @apply flex gap-0.5 rounded-md p-1;
+    @apply flex gap-0.5 rounded-md bg-control p-1;
   }
 
   .choice {
-    @apply min-h-10 cursor-pointer rounded-sm whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-selected aria-pressed:text-foreground;
+    @apply min-h-10 cursor-pointer rounded-sm whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed aria-pressed:bg-selected aria-pressed:text-white;
   }
 
   /* The one solid action on a screen */
   .btn {
-    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 rounded-md bg-foreground px-6 text-center text-background hover:bg-white disabled:cursor-not-allowed disabled:opacity-40;
+    @apply flex min-h-14 cursor-pointer items-center justify-center gap-3 rounded-md bg-foreground px-6 text-center text-background hover:bg-white disabled:cursor-not-allowed disabled:bg-line disabled:text-dim;
   }
 
   .text-action {
-    @apply flex min-h-12 cursor-pointer items-center gap-2.5 whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40;
+    @apply flex min-h-12 cursor-pointer items-center gap-2.5 whitespace-nowrap text-dim hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60;
   }
 }

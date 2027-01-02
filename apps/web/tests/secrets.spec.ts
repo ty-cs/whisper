@@ -208,6 +208,42 @@ test.describe('Asking before opening', () => {
   });
 });
 
+// ─── Waiting ──────────────────────────────────────────────────────────────────
+
+test.describe('Waiting', () => {
+  test('shows progress while looking for and opening a secret', async ({
+    page,
+  }) => {
+    const shareUrl = await createSecretAndGetUrl(page, { text: 'slow' });
+    const hold = async (pattern: string | RegExp) => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(pattern, async (route) => {
+        await released;
+        await route.continue();
+      });
+      return release;
+    };
+    const releaseMeta = await hold('**/meta');
+    const releaseSecret = await hold(/\/api\/secrets\/[\w-]+$/);
+
+    await page.goto(shareUrl);
+    await expect(heading(page, 'Looking for your secret')).toBeVisible();
+    await expect(openButton(page)).toBeDisabled();
+    releaseMeta();
+
+    await openButton(page).click();
+    await expect(page.getByRole('button', { name: 'Opening' })).toBeDisabled();
+    await expect(page.getByRole('status')).toHaveText('Getting the secret');
+    await expect(page.getByText('You can open it once.')).toBeVisible();
+    releaseSecret();
+
+    await expect(page.getByTestId('secret-text')).toHaveText('slow');
+  });
+});
+
 // ─── Password-protected secrets ───────────────────────────────────────────────
 
 test.describe('Password-protected secret lifecycle', () => {

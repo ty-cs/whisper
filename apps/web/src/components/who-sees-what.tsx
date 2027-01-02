@@ -39,7 +39,7 @@ export function WhoSeesWhat() {
 
   return (
     <div className="card">
-      <fieldset className="choices m-3 mb-0 bg-background">
+      <fieldset className="choices m-3 mb-0">
         <legend className="sr-only">Who is looking</legend>
         {VIEWERS.map(({ name }, i) => (
           <button

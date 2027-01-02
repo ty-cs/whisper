@@ -14,13 +14,17 @@ import { use, useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { DecryptingText } from '@/components/cipher-text';
 import { CopyButton } from '@/components/copy-button';
+import { EncryptedCard, Spinner } from '@/components/encrypted-card';
 import { Facts } from '@/components/facts';
 import { Icon } from '@/components/icon';
 import { Notice } from '@/components/notice';
 import { PasswordField } from '@/components/password-field';
 import { ApiError, deleteSecret, getSecret, getSecretMeta } from '@/lib/api';
-import { fakeCipher, prefersReducedMotion } from '@/lib/cipher';
+import { prefersReducedMotion } from '@/lib/cipher';
 import { describeTimeLeft } from '@/lib/time-left';
+
+// When to say that looking for the secret is taking long.
+const SLOW_MS = 5000;
 
 type FilePayload = Extract<WhisperPayload, { type: 'file' }>;
 
@@ -104,7 +108,6 @@ export default function ViewSecretPage({
 
   const [password, setPassword] = useState('');
   const [revealed, setRevealed] = useState(false);
-  const [cipher] = useState(() => fakeCipher(450));
   // Fetching uses up a view, so the ciphertext is kept for another try at the
   // password.
   const [fetched, setFetched] = useState<GetSecretResponse | null>(null);
@@ -145,6 +148,12 @@ export default function ViewSecretPage({
     onError: () => toast("Couldn't delete it. It may already be gone."),
   });
 
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   // Keeps the time left current.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -152,6 +161,9 @@ export default function ViewSecretPage({
     return () => clearInterval(timer);
   }, []);
 
+  const isOpening = openMutation.isPending;
+  // The secret was used up, but the password was wrong.
+  const isRetrying = fetched !== null && !isOpening;
   const needsPassword = !!meta.data?.hasPassword;
   const opened = openMutation.data;
   const canOpen =
@@ -165,9 +177,20 @@ export default function ViewSecretPage({
   if (meta.isPending) {
     return (
       <main className="page">
-        <p role="status" className="text-dim">
-          Looking for the secret
-        </p>
+        <div>
+          <h1 className="page-title">Looking for your secret</h1>
+          <p className="page-lead">
+            {isSlow
+              ? 'This is taking longer than usual. Your connection may be slow.'
+              : 'Nothing is opened yet.'}
+          </p>
+        </div>
+        <EncryptedCard status="Checking the link" isBusy />
+        <Facts opens={null} expires={null} password={null} />
+        <button type="button" className="btn" disabled>
+          <Icon name="eye" />
+          Open it
+        </button>
       </main>
     );
   }
@@ -313,30 +336,25 @@ export default function ViewSecretPage({
   return (
     <main className="page">
       <div>
-        <h1 aria-live="polite" className="page-title">
-          {openMutation.isPending ? 'Opening' : 'Someone sent you a secret'}
-        </h1>
+        <h1 className="page-title">Someone sent you a secret</h1>
         <p className="page-lead">
-          {fetched
+          {isRetrying
             ? 'Keep this page open until the secret is unlocked.'
             : 'It stays closed until you open it.'}
         </p>
       </div>
-      <div className="card">
-        <div className="card-bar border-b">
-          <span className="flex items-center gap-2.5">
-            <Icon name="lock" className="size-4.5 text-ok" />
-            Encrypted
-          </span>
-          <span>Text or file</span>
-        </div>
-        <p
-          aria-hidden="true"
-          className={`m-4 overflow-hidden wrap-anywhere text-faint ${needsPassword ? 'h-24' : 'h-36'}`}>
-          {cipher}
-        </p>
-      </div>
-      {!fetched && (
+      <EncryptedCard
+        status={
+          !isOpening
+            ? 'Encrypted'
+            : fetched
+              ? 'Decrypting'
+              : 'Getting the secret'
+        }
+        isBusy={isOpening}
+        isShort={needsPassword}
+      />
+      {!isRetrying && (
         <Facts
           opens={describeViews(meta.data)}
           expires={timeLeft ?? 'Now'}
@@ -374,10 +392,10 @@ export default function ViewSecretPage({
           </p>
         )}
         <button type="submit" className="btn" disabled={!canOpen}>
-          <Icon name="eye" />
-          Open it
+          {isOpening ? <Spinner /> : <Icon name="eye" />}
+          {isOpening ? 'Opening' : 'Open it'}
         </button>
-        {!fetched && (
+        {!isRetrying && (
           <p className="text-center text-sm text-dim">
             {meta.data.maxViews === 1 && 'You can open it once. '}
             Not ready? Just close this page.

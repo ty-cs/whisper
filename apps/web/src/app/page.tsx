@@ -84,7 +84,7 @@ function Choices<T extends string | number>({
           {label}
         </span>
       }>
-      <fieldset className="choices bg-surface" disabled={disabled}>
+      <fieldset className="choices" disabled={disabled}>
         <legend className="sr-only">{label}</legend>
         {options.map((option) => (
           <button

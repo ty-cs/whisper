@@ -17,7 +17,7 @@ export function PasswordField({
   const [isShown, setIsShown] = useState(false);
 
   return (
-    <div className="flex h-12 rounded-md bg-surface sm:w-101">
+    <div className="flex h-12 rounded-md bg-control sm:w-101">
       <input
         id="password"
         type={isShown ? 'text' : 'password'}
